@@ -10,8 +10,8 @@ function setting(key, fallback) {
 }
 
 // Inflation Expectations Widget for Scriptable (small widget)
-// Is inflation heading up or down? A scorecard of eight signals: today's pace,
-// what people expect, wages, oil, producer prices, rents on new leases,
+// Is inflation heading up or down? A scorecard of eight signals: food,
+// what people expect, wages, oil, goods, rents on new leases,
 // long-run expectations and supply chains. Each points up, down or sideways
 // by a simple rule; the verdict is which way most of them point (not a forecast).
 // Home screen: the verdict and how many signals agree. Tap for the full view:
@@ -614,9 +614,9 @@ async function fredSet(ids, avg) {
 const getWages = () => fredSet({ ahe: "CES0500000003", eci: "ECIWAG", atl: "FRBATLWGT3MMAUMHWGO" });
 // energy: WTI crude ($/barrel), regular gasoline ($/gallon, weekly), Henry Hub natural gas ($/MMBtu)
 const getEnergy = () => fredSet({ wti: "DCOILWTICO", gas: "GASREGW", ng: "DHHNGSP" }, true);
-// the pipeline: producer prices for final demand, and import prices
-// food and goods prices in CPI, and import prices (measured before tariffs)
-const getPipe = () => fredSet({ food: "CPIUFDSL", groc: "CUSR0000SAF11", goods: "CUSR0000SACL1E", imp: "IR" });
+// food and goods prices in CPI, and import prices excluding food and fuel (measured before tariffs;
+// leaving out fuel keeps oil swings, which the Oil tile already shows, from moving it)
+const getPipe = () => fredSet({ food: "CPIUFDSL", groc: "CUSR0000SAF11", goods: "CUSR0000SACL1E", imp: "IREXFDFLS" });
 // shelter: CPI shelter, and rent of primary residence
 const getShelter = () => fredSet({ shelter: "CUSR0000SAH1", rent: "CUSR0000SEHA" });
 
@@ -1102,7 +1102,7 @@ async function refresh(s, inApp, say, live) {
     step("shelter", "shelter prices", getShelter),
     step("clevPath", "the market model's path", getClevPath),
     (async () => {
-      const ids = { cpi: "CPIAUCSL", pce: "PCEPI", clev: "EXPINF1YR", fomc: "PCECTPIMD", emp: "CES0500000003", eci: "ECIWAG", imp: "IR" };
+      const ids = { cpi: "CPIAUCSL", pce: "PCEPI", clev: "EXPINF1YR", fomc: "PCECTPIMD", emp: "CES0500000003", eci: "ECIWAG", imp: "IREXFDFLS" };
       const cal = {};
       await Promise.all(Object.entries(ids).map(async ([k, id]) => { cal[k] = await releaseDates(id); }));
       s.cal = cal;
@@ -1188,7 +1188,7 @@ const FIX_SRC = {
   atl: { step: "wages", page: "https://www.atlantafed.org/chcs/wage-growth-tracker" },
   food: { step: "pipe", page: "https://fred.stlouisfed.org/series/CPIUFDSL" },
   goods: { step: "pipe", page: "https://fred.stlouisfed.org/series/CUSR0000SACL1E" },
-  imp: { step: "pipe", page: "https://fred.stlouisfed.org/series/IR" },
+  imp: { step: "pipe", page: "https://fred.stlouisfed.org/series/IREXFDFLS" },
   energy: { step: "energy", page: "https://fred.stlouisfed.org/series/DCOILWTICO" },
   gscpi: { step: "gscpi", page: "https://www.newyorkfed.org/research/policy/gscpi" },
   zori: { step: "zori", page: "https://www.zillow.com/research/data/" },
@@ -1283,7 +1283,7 @@ function schedule(s) {
   if (at) { const n = mIdx(at) + 2, f = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}-08`; rows.push(approx("atl", "wages", "Wages: Atlanta Fed tracker", "monthly, via FRED", at, f, addDays(f, 12), "")); }
   rows.push(exact("food", "pipe", "Food prices (CPI)", "BLS, monthly, with CPI", pl("food"), s.cal && s.cal.cpi, 1, "7:30a"));
   rows.push(exact("goods", "pipe", "Core goods prices (CPI)", "BLS, monthly, with CPI", pl("goods"), s.cal && s.cal.cpi, 1, "7:30a"));
-  rows.push(exact("imp", "pipe", "Import prices", "BLS, monthly", pl("imp"), s.cal && s.cal.imp, 1, "7:30a"));
+  rows.push(exact("imp", "pipe", "Import prices ex food & fuel", "BLS, monthly", pl("imp"), s.cal && s.cal.imp, 1, "7:30a"));
   const en = pl("wti");
   rows.push({ key: "energy", name: "Oil, gasoline, natural gas", every: "EIA via FRED; daily and weekly, shown as monthly averages", last: en ? mLabel(en) + (en === today.slice(0, 7) ? " so far" : "") : "–", main: "daily", sub: "gasoline Mondays", late: !!(s.src.energy && s.src.energy.err && !en), why: why("energy"), sort: "9997" });
   const gs = latest(lastOf(s.gscpi));
@@ -1424,10 +1424,10 @@ function signals(s) {
   if (gd) {
     const then = ago(P.goods, gd.m, 6), d = then == null ? null : gd.v - then, dir = dirOf(d, 0.3), im = L(P.imp);
     add({ key: "goods", name: "Goods", m: gd.m, value: pct1(gd.v), d, thr: 0.3, dir,
-      note: (dir > 0 ? `Goods prices rising faster (${pct1(then)} six months ago)` : dir < 0 ? `Goods prices easing (${pct1(then)} six months ago)` : `Goods prices steady (${then != null ? pct1(then) : "–"} six months ago)`) + (im ? `; import prices ${pct1(im.v)}` : ""),
+      note: (dir > 0 ? `Goods prices rising faster (${pct1(then)} six months ago)` : dir < 0 ? `Goods prices easing (${pct1(then)} six months ago)` : `Goods prices steady (${then != null ? pct1(then) : "–"} six months ago)`) + (im ? `; import prices ex food & fuel ${pct1(im.v)}` : ""),
       short: dir > 0 ? `Goods Prices Rising Faster, at ${pct1(gd.v)}` : dir < 0 ? `Goods Prices Easing to ${pct1(gd.v)}` : `Goods Prices Steady at ${pct1(gd.v)}`,
-      what: "What you pay for things other than food and energy (cars, furniture, clothes, appliances; BLS core goods in CPI), and import prices, vs a year earlier. Tariffs show up in goods prices; import prices are measured before tariffs, so they show whether foreign sellers are absorbing them.",
-      lines: [{ k: "goods", label: "Core goods", col: "#FFFFFF", w: 2.2 }, { k: "imp", label: "Import prices", col: "#64D2FF", w: 1.8 }] });
+      what: "Store vs border, each vs a year earlier. Core goods (white) is what you pay for things other than food and energy: cars, furniture, clothes, appliances (BLS, in CPI). Import prices (blue) are what US buyers pay foreign sellers, excluding food and fuel, measured before tariffs. Both rising: foreign costs passing through. Store rising, border flat: the markup is here (tariffs, margins, US-made goods). Border rising, store flat: costs in the pipeline, absorbed or still on the way.",
+      lines: [{ k: "goods", label: "Core goods", col: "#FFFFFF", w: 2.2 }, { k: "imp", label: "Import prices ex food & fuel", col: "#64D2FF", w: 1.8 }] });
   }
   // 6. Rents on new leases vs rent in CPI
   const z = L(P.zori), r = L(P.rent);
@@ -1972,7 +1972,7 @@ function renderTables() {
   });
   el("tbl").innerHTML = h;
   var pr = [["Hourly pay", "ahe", "private workers"], ["Wage costs", "eci", "Employment Cost Index, quarterly"], ["Typical worker's raise", "atl", "Atlanta Fed tracker"], ["Oil", "wti", "West Texas crude"], ["Gasoline", "gas", "regular, weekly"], ["Natural gas", "ng", "Henry Hub"],
-    ["Food", "food", "groceries and restaurants"], ["Groceries", "groc", "food at home"], ["Core goods", "goods", "not food or energy"], ["Import prices", "imp", "before tariffs"], ["Supply-chain pressure", "gscpi", "NY Fed index; 0 is normal"], ["Shelter in CPI", "shelter", ""], ["Rent in CPI", "rent", ""], ["Rents on new leases", "zori", "Zillow"]];
+    ["Food", "food", "groceries and restaurants"], ["Groceries", "groc", "food at home"], ["Core goods", "goods", "not food or energy"], ["Import prices", "imp", "ex food & fuel; before tariffs"], ["Supply-chain pressure", "gscpi", "NY Fed index; 0 is normal"], ["Shelter in CPI", "shelter", ""], ["Rent in CPI", "rent", ""], ["Rents on new leases", "zori", "Zillow"]];
   var g = "<tr><th style='text-align:left;padding-top:14px'>Pressures</th><th>Now</th><th>6 mo ago</th><th>As of</th></tr>";
   pr.forEach(function (r) {
     var x = lv(r[1]), unit = r[1] === "gscpi" ? "sd" : "", then = x ? at(r[1], x.i - 6, r[1] === "eci" ? 2 : 0) : null;
@@ -2100,9 +2100,9 @@ function renderAll() {
   drawCharts();
   renderTables();
   el("note").textContent = "How the scorecard works: each signal points up, down or sideways by a simple rule, and the verdict is whichever way at least two more signals point. It's a way to read the data, not a forecast. " +
-    "Today's inflation: CPI's last 3 months at an annual pace vs the past 12 months (sideways within 0.3 points). What people expect: the average next-year expectation vs CPI now (within 0.3). Wages and producer prices: now vs 6 months ago (within 0.2 and 0.3). Oil: up or down more than 5% from a year ago. " +
+    "Food and goods: the past year's rise now vs 6 months ago (sideways within 0.3 points). What people expect: the average next-year expectation vs CPI now (within 0.3). Wages: now vs 6 months ago (within 0.2). Oil: up or down more than 5% from a year ago. " +
     "Rents on new leases: vs rent in CPI (within 0.5). Long-run expectations: now vs a year ago (within 0.2). Supply chains: more than half a standard deviation from normal. " +
-    "Sources: University of Michigan Surveys of Consumers; New York Fed Survey of Consumer Expectations and Global Supply Chain Pressure Index; Philadelphia Fed Survey of Professional Forecasters; Cleveland Fed inflation expectations; Federal Reserve projections; BLS (CPI, pay, wage costs, producer and import prices); Atlanta Fed Wage Growth Tracker; EIA (oil, gasoline, natural gas); BEA (PCE); Zillow Observed Rent Index. Most via FRED." +
+    "Sources: University of Michigan Surveys of Consumers; New York Fed Survey of Consumer Expectations and Global Supply Chain Pressure Index; Philadelphia Fed Survey of Professional Forecasters; Cleveland Fed inflation expectations; Federal Reserve projections; BLS (CPI, pay, wage costs, import prices); Atlanta Fed Wage Growth Tracker; EIA (oil, gasoline, natural gas); BEA (PCE); Zillow Observed Rent Index. Most via FRED." +
     (D.umichFromFred ? " Michigan's own table didn't load, so its line is FRED's copy, a month behind." : "") +
     (D.pressMiss && D.pressMiss.length ? " Didn't load: " + D.pressMiss.join("; ") + "." : "") +
     (D.updated ? " Updated " + D.updated + "." : "");
@@ -2213,7 +2213,7 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setFillColor(28, 28, 30); doc.rect(0, bY, W, bh, "F");
     doc.setFillColor(201, 162, 39); doc.rect(W - 176, bY + 6, 2, bh - 12, "F");
     font(false, 7.2, [235, 235, 240]);
-    var src = "Sources: University of Michigan; New York Fed (consumer survey, supply-chain index); Philadelphia Fed (economists' survey); Cleveland Fed (market-based model); BLS (CPI, pay, producer and import prices); Atlanta Fed (wage tracker); EIA (oil, gasoline); Zillow (new-lease rents); mostly via FRED. " +
+    var src = "Sources: University of Michigan; New York Fed (consumer survey, supply-chain index); Philadelphia Fed (economists' survey); Cleveland Fed (market-based model); BLS (CPI, pay, import prices); Atlanta Fed (wage tracker); EIA (oil, gasoline); Zillow (new-lease rents); mostly via FRED. " +
       (page === 3 ? "Fed odds: CBOT 30-day fed funds futures (prices via Yahoo), Fed target range and effective rate (FRED), FOMC calendar (Federal Reserve); CME FedWatch's method. " : "") +
       "The scorecard is a simple reading of the data, not a forecast.";
     doc.text(doc.splitTextToSize(src, W - 176 - 40 - 110), 28, bY + 15);

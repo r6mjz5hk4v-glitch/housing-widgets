@@ -651,6 +651,10 @@
  ],
  "InflationWidget.js": [
   {
+   "d": "2026-11-29",
+   "t": "The Goods card's import line now leaves out food and fuel, so oil swings no longer move it, and the card explains how to read store prices against border prices."
+  },
+  {
    "d": "2026-11-28",
    "t": "The tiles are now all drivers: CPI's tile is now Food (with groceries), and PPI's is now Goods (core goods prices, with import prices before tariffs). The verdict, signal cards, charts, schedule and PDF follow the new mix."
   },
