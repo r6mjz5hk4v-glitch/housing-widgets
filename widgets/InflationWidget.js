@@ -1507,14 +1507,37 @@ function face(s) {
     text(d ? ARROW[d] : "–", x, y + 18, tw, 62, 50, d ? (d === "0" ? "#AEAEB2" : DIRCOL[d]) : "#636366", "heavy", "center");
     text(label, x, y + 86, tw, 36, 26, d ? "#F2F2F7" : "#8E8E93", "bold", "center");
   });
-  // CPI over the past year → what people expect over the next year (colored by that signal)
+  // the bottom row in two halves. Left: CPI over the past year → what people expect over
+  // the next year (colored by that signal). Right: the market's odds for the next Fed meeting
   const cpi = M.cpi ? M.cpi.v.toFixed(1) + "%" : "–", ex = G.list.find((x) => x.key === "exp");
   const exCol = ex ? (String(ex.dir) === "0" ? "#AEAEB2" : DIRCOL[String(ex.dir)]) : "#8E8E93";
-  text(cpi, pad + 6, 408, 200, 40, 32, "#FFFFFF", "heavy");
-  text("past year", pad + 6, 446, 200, 28, 20, "#8E8E93", "semi");
-  text("→", W / 2 - 40, 408, 80, 40, 30, "#8E8E93", "bold", "center");
-  text(ex ? ex.value : "–", W / 2 + 40, 408, W / 2 - 40 - pad - 6, 40, 32, exCol, "heavy", "right");
-  text("next year", W / 2 + 40, 446, W / 2 - 40 - pad - 6, 28, 20, "#8E8E93", "semi", "right");
+  const xl = pad + 6, xr = W / 2 + 18, cw = 27 * 0.64; // about 0.64 of the font size per heavy character
+  box(W / 2 - 1, 404, 2, 70, 1, "#3A3A3C");
+  text(cpi, xl, 412, 120, 36, 27, "#FFFFFF", "heavy");
+  const ax = xl + Math.round(cpi.length * cw) + 8;
+  text("→", ax, 412, 30, 36, 25, "#8E8E93", "bold");
+  text(ex ? ex.value : "–", ax + 30, 412, W / 2 - ax - 34, 36, 27, exCol, "heavy");
+  text("past → next year", xl, 448, W / 2 - xl - 8, 26, 18, "#8E8E93", "semi");
+  const fo = s.fedodds, today = todayCT(), m0 = fo && fo.meetings && fo.meetings.find((m) => m.date >= today);
+  if (m0) {
+    const base = Math.round(fo.lower * 100);
+    let cut = 0, hike = 0, hold = 0;
+    Object.entries(m0.dist).forEach(([lo, q]) => { const st = Math.round((+lo - base) / 25); if (st < 0) cut += q; else if (st > 0) hike += q; else hold += q; });
+    const pc = (q) => `${Math.round(q * 100)}%`;
+    const [lab, col] = Math.max(cut, hike) >= 0.1 ? (cut >= hike ? [`${pc(cut)} cut`, "#64D2FF"] : [`${pc(hike)} hike`, "#FF9F0A"]) : [`${pc(hold)} hold`, "#E5E5EA"];
+    text(lab, xr, 412, W - pad - xr - 70, 36, 27, col, "heavy");
+    text(`Fed ${ctDay(m0.date)}`, xr, 448, W - pad - xr, 26, 18, "#8E8E93", "semi");
+    // a mini bar: cut, hold, hike
+    const bx = W - pad - 64, bw = 58;
+    box(bx, 425, bw, 10, 5, "#3A3A3C");
+    let x = bx;
+    [[cut, "#64D2FF"], [hold, "#8E8E93"], [hike, "#FF9F0A"]].forEach(([q, c]) => { if (q > 0.01) { dc.setFillColor(new Color(c)); dc.fillRect(R(x, 425, bw * q, 10)); x += bw * q; } });
+  } else {
+    // no odds yet: the next meeting's date, from the Fed's calendar
+    const nx = s.fedcal && s.fedcal.meetings && s.fedcal.meetings.find((m) => m.end >= today);
+    text(nx ? `Fed ${ctDay(nx.end)}` : "Fed odds", xr, 412, W - pad - xr, 36, 24, "#C7C7CC", "heavy");
+    text("odds load in the app", xr, 448, W - pad - xr, 26, 18, "#8E8E93", "semi");
+  }
   return dc.getImage();
 }
 function errorWidget(msg) {
@@ -1621,6 +1644,16 @@ const PAGE_HTML = `<!DOCTYPE html>
   .oddsRow .r i { font-style:normal; color:#98989F; }
   .oddsRow .x { width:76px; text-align:right; color:#C7C7CC; }
   .oddsFoot { font-size:10.5px; color:#8E8E93; margin-top:7px; line-height:1.4; }
+  .oddsT { font-size:13px; font-weight:600; margin:8px 0 4px; }
+  .oo { display:flex; gap:8px; padding:5px 0; }
+  .oo .ol { width:86px; font-size:13px; }
+  .oo .ol i { display:block; font-style:normal; color:#8E8E93; font-size:11px; }
+  .oo .ob { flex:1; }
+  .obr { display:flex; align-items:center; gap:5px; font-size:13px; }
+  .obr .bar { display:inline-block; height:13px; border-radius:3px; min-width:2px; }
+  .obr.thin { font-size:10.5px; color:#8E8E93; margin-top:2px; }
+  .obr.thin .bar { height:5px; opacity:.4; }
+  .oddsPick { font-size:12px; color:#C7C7CC; margin-top:2px; min-height:14px; }
   .fedRow .when { width:92px; flex:none; color:#E5E5EA; font-weight:600; font-variant-numeric:tabular-nums; }
   .fedRow .when i { display:block; font-style:normal; color:#8E8E93; font-size:10.5px; font-weight:500; }
   .fedRow .what2 { flex:1; color:#E5E5EA; }
@@ -1990,27 +2023,68 @@ function oddsView() {
     sideWeek: O.week ? oddsSide(O.week.dist, O.lower, side) : null, sideMonth: O.month ? oddsSide(O.month.dist, O.lower, side) : null,
     mid0: mid0, lastM: lastM, chg: lastM.mid - mid0 };
 }
+var ODDS_SEL = null; // the meeting picked on the chart (index)
 function renderOdds() {
   var V = oddsView(), box = el("odds");
   if (!V) { box.style.display = "none"; return; }
   box.style.display = "";
   var O = V.O, h = '<div class="fedHead"><b>What the market expects from the Fed</b><span>fed funds futures · ' + oddsDay(O.day) + " close</span></div>";
-  h += '<div class="oddsNext">' + dayName(V.m0.date) + " decision: " + V.lead.filter(function (x) { return x.p >= 0.005; }).map(function (x) { return oddsPct(x.p) + " " + oddsMove(x.steps); }).join(" · ") + "</div>";
-  h += '<div class="oddsBar">' + V.L.map(function (x) { return '<i style="width:' + (x.p * 100).toFixed(1) + "%;background:" + oddsCol(x.steps) + '"></i>'; }).join("") + "</div>";
-  var word = V.side < 0 ? "a cut" : "a hike";
-  h += '<div class="oddsSub">Odds of ' + word + " then: <b>" + oddsPct(V.sideNow) + "</b> now" +
-    (V.sideWeek != null ? " · " + oddsPct(V.sideWeek) + " a week ago" : "") +
-    (V.sideMonth != null ? " · " + oddsPct(V.sideMonth) + " a month ago" : "") +
-    (V.sideWeek == null && V.sideMonth == null ? " · earlier readings fill in as prices build up" : "") + "</div>";
-  h += '<div class="oddsHead2">Where the market sees the Fed’s range after each meeting (now ' + oddsRange(Math.round(O.lower * 100)) + ")</div>";
-  O.meetings.forEach(function (m) {
-    var L = oddsList(m.dist, O.lower), best = L.slice().sort(function (a, b) { return b.p - a.p; })[0], d = m.mid - V.mid0;
-    h += '<div class="oddsRow"><span class="d">' + oddsDay(m.date) + '</span><span class="r">' + oddsRange(best.lo) + " <i>" + oddsPct(best.p) + '</i><span class="oddsBar sm">' +
-      L.map(function (x) { return '<i style="width:' + (x.p * 100).toFixed(1) + "%;background:" + oddsCol(x.steps) + '"></i>'; }).join("") + '</span></span><span class="x">' +
-      (Math.abs(d) < 0.005 ? "no change" : (d < 0 ? "−" : "+") + Math.abs(d).toFixed(2) + " pt") + "</span></div>";
+  // the next decision: a bar per outcome, with thinner bars for a week and a month ago
+  h += '<div class="oddsT">Odds for the ' + oddsDay(V.m0.date) + " decision</div>";
+  var weekL = O.week ? oddsList(O.week.dist, O.lower) : [], monthL = O.month ? oddsList(O.month.dist, O.lower) : [];
+  var pOf = function (list, st) { var f = list.filter(function (x) { return x.steps === st; })[0]; return f ? f.p : 0; };
+  V.L.filter(function (x) { return x.p >= 0.005; }).forEach(function (x) {
+    var c = oddsCol(x.steps), mv = oddsMove(x.steps);
+    h += '<div class="oo"><div class="ol"><b>' + mv.charAt(0).toUpperCase() + mv.slice(1) + "</b><i>" + oddsRange(x.lo) + '</i></div><div class="ob">' +
+      '<div class="obr"><span class="bar" style="width:' + (x.p * 78).toFixed(1) + "%;background:" + c + '"></span><b style="color:' + c + '">' + oddsPct(x.p) + "</b></div>" +
+      (O.week ? '<div class="obr thin"><span class="bar" style="width:' + (pOf(weekL, x.steps) * 78).toFixed(1) + "%;background:" + c + '"></span>' + oddsPct(pOf(weekL, x.steps)) + " week ago</div>" : "") +
+      (O.month ? '<div class="obr thin"><span class="bar" style="width:' + (pOf(monthL, x.steps) * 78).toFixed(1) + "%;background:" + c + '"></span>' + oddsPct(pOf(monthL, x.steps)) + " month ago</div>" : "") +
+      "</div></div>";
   });
-  h += '<div class="oddsFoot">Worked out from 30-day fed funds futures (CBOT, prices via Yahoo) with the method of CME’s FedWatch, so close to CME’s numbers but not identical. Blue = cuts, gray = hold, orange = hikes. Right column: the expected change from today’s range. <span class="fedLink" data-open="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html">CME FedWatch</span></div>';
+  if (!O.week && !O.month) h += '<div class="oddsSub">A week ago and a month ago fill in as prices build up.</div>';
+  // the expected rate after each meeting
+  h += '<div class="oddsT" style="margin-top:12px">Expected Fed rate after each meeting</div><div class="oddsSub">Probability-weighted midpoint of the target range, %. Tap a point for that meeting’s odds.</div>';
+  h += '<svg id="oddsChart" style="display:block;width:100%;height:190px"></svg><div class="oddsPick" id="oddsPick"></div>';
+  h += '<div class="oddsFoot">Worked out from 30-day fed funds futures (CBOT, prices via Yahoo) with the method of CME’s FedWatch, so close to CME’s numbers but not identical. Blue = cuts, gray = hold, orange = hikes. <span class="fedLink" data-open="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html">CME FedWatch</span></div>';
   box.innerHTML = h;
+  drawOddsChart(V);
+}
+function drawOddsChart(V) {
+  var svg = el("oddsChart");
+  if (!svg) return;
+  var ms = V.O.meetings, W = svg.clientWidth || 340, H = 190, x0 = 40, x1 = W - 14, y0 = 22, y1 = H - 24;
+  var vals = ms.map(function (m) { return m.mid; }).concat([V.mid0]);
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), st = hi - lo > 1 ? 0.25 : 0.125;
+  lo = Math.floor((lo - 0.06) / st) * st; hi = Math.ceil((hi + 0.06) / st) * st;
+  if (hi - lo < 0.5) { lo -= 0.125; hi += 0.125; }
+  var X = function (i) { return x0 + 8 + i * (x1 - x0 - 16) / Math.max(1, ms.length - 1); }, Y = function (v) { return y1 - (v - lo) / (hi - lo) * (y1 - y0); };
+  var s = "";
+  for (var g = lo; g <= hi + 1e-9; g += st) {
+    s += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + Y(g) + '" y2="' + Y(g) + '" stroke="#3A3A3C"/>';
+    if (Math.abs(g * 4 - Math.round(g * 4)) < 1e-9) s += '<text x="' + (x0 - 6) + '" y="' + (Y(g) + 3.5) + '" fill="#8E8E93" font-size="10" text-anchor="end">' + g.toFixed(2) + "</text>";
+  }
+  s += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + Y(V.mid0) + '" y2="' + Y(V.mid0) + '" stroke="#8E8E93" stroke-dasharray="4 4"/><text x="' + x1 + '" y="' + (Y(V.mid0) - 5) + '" fill="#8E8E93" font-size="10" text-anchor="end">today ' + V.mid0.toFixed(3) + "</text>";
+  s += '<polyline points="' + ms.map(function (m, i) { return X(i).toFixed(1) + "," + Y(m.mid).toFixed(1); }).join(" ") + '" fill="none" stroke="#64D2FF" stroke-width="2.5" stroke-linejoin="round"/>';
+  ms.forEach(function (m, i) {
+    var sel = ODDS_SEL === i, below = m.mid <= V.mid0;
+    if (sel) s += '<line x1="' + X(i) + '" x2="' + X(i) + '" y1="' + y0 + '" y2="' + y1 + '" stroke="#64D2FF" stroke-opacity=".35"/>';
+    s += '<circle cx="' + X(i) + '" cy="' + Y(m.mid) + '" r="' + (sel ? 5 : 3.2) + '" fill="#64D2FF"/>';
+    s += '<text x="' + X(i) + '" y="' + (Y(m.mid) + (below ? 15 : -8)) + '" fill="#64D2FF" font-size="10.5" font-weight="700" text-anchor="' + (i === 0 ? "start" : i === ms.length - 1 ? "end" : "middle") + '">' + m.mid.toFixed(2) + "</text>";
+    s += '<text x="' + X(i) + '" y="' + (H - 7) + '" fill="#8E8E93" font-size="10" text-anchor="' + (i === 0 ? "start" : i === ms.length - 1 ? "end" : "middle") + '">' + oddsDay(m.date) + "</text>";
+  });
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+  svg.innerHTML = s;
+  svg.onclick = function (e) {
+    var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, best = 0;
+    ms.forEach(function (m, i) { if (Math.abs(X(i) - x) < Math.abs(X(best) - x)) best = i; });
+    ODDS_SEL = ODDS_SEL === best ? null : best;
+    drawOddsChart(V);
+  };
+  var pick = el("oddsPick");
+  if (ODDS_SEL == null || !ms[ODDS_SEL]) { pick.innerHTML = ""; return; }
+  var m = ms[ODDS_SEL], L = oddsList(m.dist, V.O.lower).filter(function (x) { return x.p >= 0.005; }).sort(function (a, b) { return b.p - a.p; });
+  pick.innerHTML = "<b>" + dayName(m.date) + ":</b> " + L.map(function (x) { return '<span style="color:' + oddsCol(x.steps) + '">' + oddsPct(x.p) + "</span> " + oddsRange(x.lo); }).join(" · ") +
+    '<div class="oddsBar sm">' + oddsList(m.dist, V.O.lower).map(function (x) { return '<i style="width:' + (x.p * 100).toFixed(1) + "%;background:" + oddsCol(x.steps) + '"></i>'; }).join("") + "</div>";
 }
 
 function renderSegs() { Array.prototype.forEach.call(document.querySelectorAll("#segs span[data-r]"), function (s) { s.className = !VIEW && +s.getAttribute("data-r") === PRESET ? "on" : ""; }); }
@@ -2100,7 +2174,7 @@ function bind(id) {
 }
 function bindAll() { bind("c1"); SG().forEach(function (sg, n) { bind("g" + n); }); }
 document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
-window.addEventListener("resize", drawCharts);
+window.addEventListener("resize", function () { drawCharts(); try { var V = oddsView(); if (V) drawOddsChart(V); } catch (e) {} });
 window.setStatus = function (t) { el("status").textContent = t || ""; };
 window.update = function (nd) { D = nd; if (VIEW) VIEW = clampView(VIEW.a, VIEW.b); renderAll(); };
 window.shareInfo = function () { var d = new Date(); return { title: "Inflation", name: "", asOf: MON[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear() }; };

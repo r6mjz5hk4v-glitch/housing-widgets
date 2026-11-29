@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "ac1f1208",
+   "hash": "4f14134b",
    "notes": [
+    {
+     "d": "2026-11-28",
+     "t": "The widget's bottom row now splits in two: past → next year on the left, the market's odds for the next Fed meeting on the right. In the app, the Fed card looks like the PDF: odds bars with a week and a month ago, and a chart of the expected rate after each meeting (tap a point for its odds)."
+    },
     {
      "d": "2026-11-28",
      "t": "New: what the market expects from the Fed. Odds for the next meeting (and a week and a month ago) and the expected rate after each of the next six meetings, worked out from fed funds futures the way CME's FedWatch does; plus a PDF slide."
@@ -504,10 +508,6 @@
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
     }
    ]
   },
