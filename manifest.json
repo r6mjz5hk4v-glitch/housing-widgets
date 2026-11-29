@@ -1,5 +1,5 @@
 {
- "updated": "Nov 26, 2026",
+ "updated": "Nov 28, 2026",
  "files": [
   {
    "name": "Setup",
@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "be1beb2f",
+   "hash": "ac1f1208",
    "notes": [
+    {
+     "d": "2026-11-28",
+     "t": "New: what the market expects from the Fed. Odds for the next meeting (and a week and a month ago) and the expected rate after each of the next six meetings, worked out from fed funds futures the way CME's FedWatch does; plus a PDF slide."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -504,10 +508,6 @@
     {
      "d": "2026-11-22",
      "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "CPI no longer shows as late: October 2026 is posted, but October 2025 was never collected (2025 shutdown), so there's no official 12-month rate for October. The schedule now says so; November computes normally after Dec 10."
     }
    ]
   },

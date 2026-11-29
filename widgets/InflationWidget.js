@@ -934,6 +934,124 @@ function fedCalView(s) {
 }
 
 // ---------- Store ----------
+// ---------- What the market expects from the Fed ----------
+// The odds of each move at the coming Fed meetings, worked out the way CME's FedWatch does:
+// a 30-day fed funds future (CBOT, prices from Yahoo) settles on the month's average
+// effective fed funds rate, so the rates priced before and after each meeting give the
+// market's expected move; a move between two quarter-point steps is split between them by
+// how close it is, meeting after meeting. Close to CME's own numbers, not identical: CME
+// uses official settlement prices and its own rules for the edge cases.
+const ZQ_CODES = "FGHJKMNQUVXZ";
+const YAHOO_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+const ODDS_EVERY_H = 2; // futures trade all day; a fresh look at most every 2 hours
+const ODDS_MEETINGS = 6;
+let LIVE_S = null; // the store being refreshed (the Fix panel's Retry uses it)
+function ymNext(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; }
+function ymPrev(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; }
+function ymDays(ym) { return new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(); }
+function zqSymbol(ym) { return "ZQ" + ZQ_CODES[+ym.slice(5, 7) - 1] + ym.slice(2, 4) + ".CBT"; }
+// one contract's daily closes (3 months), { "YYYY-MM-DD": price }
+async function zqCloses(ym) {
+  const sym = zqSymbol(ym);
+  let last = null;
+  for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+    try {
+      const r = new Request(`https://${host}/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d`);
+      r.headers = { "User-Agent": YAHOO_UA };
+      r.timeoutInterval = 15;
+      const txt = await r.loadString(), code = (r.response && r.response.statusCode) || 0;
+      let j = null;
+      try { j = JSON.parse(txt); } catch (e) { throw new Error(`HTTP ${code}`); }
+      const res = j && j.chart && j.chart.result && j.chart.result[0];
+      if (!res || !res.timestamp) throw new Error((j && j.chart && j.chart.error && j.chart.error.description) || `HTTP ${code}, no prices`);
+      const off = (res.meta && res.meta.gmtoffset) || 0, cl = ((res.indicators || {}).quote || [{}])[0].close || [], by = {};
+      res.timestamp.forEach((t, i) => { if (cl[i] != null && cl[i] > 80 && cl[i] < 101) by[new Date((t + off) * 1000).toISOString().slice(0, 10)] = +cl[i]; });
+      const meta = res.meta || {};
+      if (meta.regularMarketPrice > 80 && meta.regularMarketTime) by[new Date((meta.regularMarketTime + off) * 1000).toISOString().slice(0, 10)] = +meta.regularMarketPrice;
+      if (!Object.keys(by).length) throw new Error("no prices");
+      return by;
+    } catch (e) { last = e; }
+  }
+  throw new Error(`${sym}: ${String((last && last.message) || last).slice(0, 60)}`);
+}
+// the odds, meeting by meeting, from futures prices on one day
+// px: { "YYYY-MM": price }, effr: the effective rate that day, lower: the target range's
+// lower bound that day, meetings: decision days after that day, today: that day
+function zqOdds(px, effr, lower, meetings, today) {
+  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set(meetings.map((d) => d.slice(0, 7)));
+  let dist = { [Math.round(lower * 100)]: 1 }, start = null;
+  const out = [];
+  for (const d of meetings) {
+    const ym = d.slice(0, 7), N = ymDays(ym), day = +d.slice(8, 10), nx = ymNext(ym), pv = ymPrev(ym);
+    // the rate going in: today's, or the month before if no meeting moves it (the market's own read)
+    if (start == null) start = ym === today.slice(0, 7) || mset.has(pv) || implied(pv) == null ? effr : implied(pv);
+    // the rate coming out: the next month's, if no meeting in it; else from this month's average
+    // (the decision takes effect the day after the meeting)
+    let end = null;
+    if (!mset.has(nx) && implied(nx) != null) end = implied(nx);
+    else if (implied(ym) != null && N > day) end = (implied(ym) - start * day / N) / ((N - day) / N);
+    if (end == null) break;
+    const steps = (end - start) / 0.25, k = Math.floor(steps + 1e-9), p = Math.min(1, Math.max(0, steps - k)), nd = {};
+    Object.entries(dist).forEach(([lo, q]) => { const a = +lo + k * 25; nd[a] = (nd[a] || 0) + q * (1 - p); nd[a + 25] = (nd[a + 25] || 0) + q * p; });
+    dist = nd;
+    const mid = Object.entries(dist).reduce((s, [lo, q]) => s + q * (+lo / 100 + 0.125), 0);
+    const kept = {};
+    Object.entries(dist).forEach(([lo, q]) => { if (q >= 0.0005) kept[lo] = Math.round(q * 1000) / 1000; });
+    out.push({ date: d, dist: kept, mid: Math.round(mid * 1000) / 1000, effr: Math.round(end * 1000) / 1000 });
+    start = end;
+  }
+  return out;
+}
+// a dated series' value on the last day at or before `day`
+function onOrBefore(by, day) { let best = null; for (const k of Object.keys(by)) if (k <= day && (!best || k > best)) best = k; return best ? { day: best, v: by[best] } : null; }
+async function getFedOdds(s) {
+  s = s || LIVE_S || readStore();
+  const kept = s.fedodds;
+  if (!FRED_FORCE && kept && kept.at && Date.now() - kept.at < ODDS_EVERY_H * 3600e3 && !kept.err) return kept;
+  const F = s.fedcal;
+  if (!F || !F.meetings || !F.meetings.length) throw new Error("needs the Fed's meeting calendar first (it loads with this view)");
+  const today = todayCT();
+  const meets = F.meetings.map((m) => m.end).filter((d) => d >= addDays(today, -40)).sort();
+  const ahead = meets.filter((d) => d >= today).slice(0, ODDS_MEETINGS);
+  if (!ahead.length) throw new Error("no Fed meetings scheduled ahead on the Fed's calendar");
+  // the Fed's target range and the effective rate, daily, from FRED
+  const y0 = `${+today.slice(0, 4) - 1}-01-01`;
+  const obs = async (id) => {
+    const j = await fredJSON(`https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${FRED_KEY}&file_type=json&observation_start=${y0}`);
+    if (!j || !j.observations) throw new Error(`FRED: ${(j && j.error_message) || "no data"} for ${id}`);
+    const by = {};
+    j.observations.forEach((o) => { if (o.value !== ".") by[o.date] = +o.value; });
+    return by;
+  };
+  const [effrBy, lowBy, upBy] = await Promise.all([obs("EFFR"), obs("DFEDTARL"), obs("DFEDTARU")]);
+  // every contract from this month to the one after the last meeting shown
+  const months = [];
+  for (let ym = today.slice(0, 7), last = ymNext(ahead[ahead.length - 1].slice(0, 7)); ym <= last; ym = ymNext(ym)) months.push(ym);
+  const closes = {}, missing = [];
+  for (const ym of months) {
+    try { closes[ym] = await zqCloses(ym); } catch (e) { missing.push(String(e.message || e)); }
+    await new Promise((r) => Timer.schedule(150, false, r));
+  }
+  if (!closes[today.slice(0, 7)] && !closes[ymNext(today.slice(0, 7))]) throw new Error(`Yahoo didn't give fed funds futures prices (${missing[0] || "no answer"})`);
+  // the odds as priced on a given day (the newest close of each contract up to then)
+  const asOf = (day) => {
+    const px = {};
+    let latest = null;
+    Object.entries(closes).forEach(([ym, by]) => { const c = onOrBefore(by, day); if (c) { px[ym] = c.v; if (!latest || c.day > latest) latest = c.day; } });
+    const e = onOrBefore(effrBy, day), lo = onOrBefore(lowBy, day), up = onOrBefore(upBy, day);
+    if (!latest || !e || !lo || !up) return null;
+    const after = meets.filter((d) => d > latest); // a meeting on that day is already in its close
+    return { day: latest, effr: e.v, lower: lo.v, upper: up.v, meetings: zqOdds(px, e.v, lo.v, after.slice(0, ODDS_MEETINGS + 2), latest) };
+  };
+  const now = asOf(today);
+  if (!now || !now.meetings.length) throw new Error("couldn't work out the odds from the futures prices");
+  // the same meeting, as priced a week and a month earlier
+  const next = now.meetings[0].date;
+  const back = (days) => { const o = asOf(addDays(now.day, -days)); const m = o && o.meetings.find((x) => x.date === next); return m ? { day: o.day, dist: m.dist, lower: o.lower } : null; };
+  return { at: Date.now(), day: now.day, effr: now.effr, lower: now.lower, upper: now.upper, meetings: now.meetings.slice(0, ODDS_MEETINGS),
+    week: back(7), month: back(30), missing: missing.slice(0, 3), err: null };
+}
+
 function storePath() { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), STORE_FILE); }
 function readStore() {
   try { const fm = FileManager.local(); if (fm.fileExists(storePath())) return JSON.parse(fm.readString(storePath())); } catch (e) {}
@@ -969,6 +1087,7 @@ async function runStep(s, key, fn, say, label) {
   }
 }
 async function refresh(s, inApp, say, live) {
+  LIVE_S = s;
   const step = (key, label, fn) => runStep(s, key, fn, say, label);
   await Promise.all([
     step("actual", "CPI and PCE", getActual),
@@ -993,7 +1112,8 @@ async function refresh(s, inApp, say, live) {
     // should end, or the next tap on the widget finds it still busy and Scriptable
     // just shows its script list. Anything skipped is picked up on the next open.
     const slow = [["sce", "NY Fed survey", getSce], ["spf", "Philadelphia Fed forecasters", getSpf], ["gscpi", "NY Fed supply-chain index", getGscpi],
-      ["zori", "Zillow rents", getZori], ["fannie", "Fannie Mae's forecast", getFannie], ["fedcal", "the Fed's calendar", getFedCal]];
+      ["zori", "Zillow rents", getZori], ["fannie", "Fannie Mae's forecast", getFannie], ["fedcal", "the Fed's calendar", getFedCal],
+      ["fedodds", "fed funds futures", () => getFedOdds(s)]];
     for (const [key, label, fn] of slow) {
       if (live && !live()) break;
       await step(key, label, fn);
@@ -1069,9 +1189,10 @@ const FIX_SRC = {
   energy: { step: "energy", page: "https://fred.stlouisfed.org/series/DCOILWTICO" },
   gscpi: { step: "gscpi", page: "https://www.newyorkfed.org/research/policy/gscpi" },
   zori: { step: "zori", page: "https://www.zillow.com/research/data/" },
+  fedodds: { step: "fedodds", page: "https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html" },
 };
 const STEP_FN = () => ({ actual: getActual, clev: getCleveland, fomc: getFomc, umich: getUmich, wages: getWages, energy: getEnergy, pipe: getPipe,
-  shelter: getShelter, clevPath: getClevPath, sce: getSce, spf: getSpf, gscpi: getGscpi, zori: getZori, fannie: getFannie, fedcal: getFedCal });
+  shelter: getShelter, clevPath: getClevPath, sce: getSce, spf: getSpf, gscpi: getGscpi, zori: getZori, fannie: getFannie, fedcal: getFedCal, fedodds: () => getFedOdds(null) });
 function schedule(s) {
   const today = todayCT(), M = model(s), rows = [];
   const why = (key, extra) => {
@@ -1167,6 +1288,15 @@ function schedule(s) {
   const zr = latest(lastOf(s.zori));
   if (zr) { const n = mIdx(zr) + 2, f = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}-10`; rows.push(approx("zori", "zori", "New-lease rents (Zillow)", "monthly", zr, f, addDays(f, 10), "", "(checked only when you open this view)")); }
   else rows.push({ key: "zori", name: "New-lease rents (Zillow)", every: "monthly", last: "–", main: "not loaded", sub: "", late: true, why: why("zori", "(checked only when you open this view)"), sort: "0" });
+
+  // fed funds futures: the market's odds of the Fed's next moves, every trading day
+  const fo2 = s.fedodds;
+  if (fo2 && fo2.day) {
+    const age = daysBetween(fo2.day, today), bad = !!(s.src.fedodds && s.src.fedodds.err), lateO = age > 4 || bad;
+    rows.push({ key: "fedodds", name: "Market odds of Fed moves", every: "fed funds futures (CBOT via Yahoo), every trading day", last: `${ctDay(fo2.day)} close`,
+      main: lateO ? `${plural(age, "day")} old` : "next trading day", sub: lateO ? `newest prices are from ${ctDay(fo2.day)}` : "", late: lateO,
+      why: lateO ? why("fedodds", "(checked only when you open this view)") : undefined, sort: lateO ? fo2.day : addDays(today, 1) });
+  } else rows.push({ key: "fedodds", name: "Market odds of Fed moves", every: "fed funds futures, every trading day", last: "–", main: "not loaded", sub: "", late: true, why: why("fedodds", "(checked only when you open this view)"), sort: "0" });
 
   // late or failed rows get a Fix panel: what to retry, where to look
   rows.forEach((r) => {
@@ -1421,6 +1551,7 @@ function payload(s) {
       ...Object.fromEntries(Object.entries(forecasts(s)).map(([k, v]) => [k, pick(v)])),
     },
     fed: fedCalView(s),
+    odds: s.fedodds && s.fedodds.meetings ? { day: s.fedodds.day, effr: s.fedodds.effr, lower: s.fedodds.lower, upper: s.fedodds.upper, meetings: s.fedodds.meetings, week: s.fedodds.week, month: s.fedodds.month } : null,
     fcInfo: { spf: s.spf && s.spf.path ? `Q${s.spf.path.q} ${s.spf.path.y} survey` : null, fannie: s.fannie ? mLabel(s.fannie.pub) : null, clev: s.clevPath ? mLabel(s.clevPath.m) : null, fed: s.fomc && s.fomc.date ? s.fomc.date : null },
     fomc: s.fomc || null,
     sched: schedule(s),
@@ -1476,6 +1607,20 @@ const PAGE_HTML = `<!DOCTYPE html>
   .fedHead span { color:#8E8E93; font-size:10.5px; }
   .fedRow { display:flex; gap:8px; font-size:12.5px; padding:5px 0; border-top:1px solid #2C2C2E; line-height:1.3; }
   .fedRow:first-of-type { border-top:none; }
+  #odds { margin:10px 0 4px; border:1px solid #2C2C2E; border-radius:12px; padding:8px 10px 8px; background:#232325; }
+  .oddsNext { font-size:14px; font-weight:600; margin-top:4px; }
+  .oddsBar { display:flex; height:10px; border-radius:5px; overflow:hidden; margin:6px 0 5px; background:#2C2C2E; }
+  .oddsBar i { display:block; height:100%; }
+  .oddsBar.sm { height:5px; margin:3px 0 0; }
+  .oddsSub { font-size:12px; color:#98989F; }
+  .oddsSub b { color:#FFFFFF; }
+  .oddsHead2 { font-size:11.5px; color:#8E8E93; margin:10px 0 2px; }
+  .oddsRow { display:flex; gap:8px; align-items:flex-start; font-size:12.5px; padding:5px 0; border-top:1px solid #2C2C2E; }
+  .oddsRow .d { width:50px; color:#C7C7CC; }
+  .oddsRow .r { flex:1; }
+  .oddsRow .r i { font-style:normal; color:#98989F; }
+  .oddsRow .x { width:76px; text-align:right; color:#C7C7CC; }
+  .oddsFoot { font-size:10.5px; color:#8E8E93; margin-top:7px; line-height:1.4; }
   .fedRow .when { width:92px; flex:none; color:#E5E5EA; font-weight:600; font-variant-numeric:tabular-nums; }
   .fedRow .when i { display:block; font-style:normal; color:#8E8E93; font-size:10.5px; font-weight:500; }
   .fedRow .what2 { flex:1; color:#E5E5EA; }
@@ -1541,6 +1686,7 @@ const PAGE_HTML = `<!DOCTYPE html>
   <div class="name">Is it heading up or down?</div>
   <div class="hint" id="status"></div>
   <div id="fed" style="display:none"></div>
+  <div id="odds" style="display:none"></div>
   <div id="sched"></div>
 
   <div class="verdict" id="verdict"></div>
@@ -1817,9 +1963,60 @@ function renderFed() {
   if (!(F.speeches || []).length) rows.push('<div class="fedRow"><div class="what2"><i>' + (F.err ? "Couldn't read the Fed's speaking calendar. " : "No Fed Board speeches posted for the rest of this month or next. ") + '<span class="fedLink" data-open="' + esc(F.cal) + '">Open the Fed calendar</span></i></div></div>');
   box.innerHTML = '<div class="fedHead"><b>Fed calendar</b><span>meetings · minutes · Board speeches (Central)</span></div>' + rows.join("");
 }
+// ---- What the market expects from the Fed (fed funds futures, FedWatch's method) ----
+function oddsMove(steps) {
+  if (!steps) return "hold";
+  var a = Math.abs(steps), sz = a === 1 ? "¼" : a === 2 ? "½" : a === 3 ? "¾" : (a * 0.25).toFixed(2) + " pt";
+  return (steps < 0 ? "cut " : "hike ") + sz;
+}
+function oddsRange(lo) { return (lo / 100).toFixed(2) + "–" + ((lo + 25) / 100).toFixed(2) + "%"; }
+// a meeting's outcomes as moves from today's range: [{ steps, lo, p }], cuts first
+function oddsList(dist, lower) {
+  var base = Math.round(lower * 100);
+  return Object.keys(dist || {}).map(function (k) { return { steps: Math.round((+k - base) / 25), lo: +k, p: dist[k] }; }).sort(function (a, b) { return a.steps - b.steps; });
+}
+function oddsCol(steps) { return steps < 0 ? "#64D2FF" : steps > 0 ? "#FF9F0A" : "#8E8E93"; }
+function oddsSide(dist, lower, side) { var s = 0; oddsList(dist, lower).forEach(function (x) { if (side < 0 ? x.steps < 0 : x.steps > 0) s += x.p; }); return s; }
+function oddsDay(d) { return MON[+d.slice(5, 7) - 1] + " " + (+d.slice(8, 10)); }
+function oddsPct(p) { return p >= 0.995 ? ">99%" : p > 0 && p < 0.01 ? "<1%" : Math.round(p * 100) + "%"; }
+// the summary the page and the PDF share
+function oddsView() {
+  var O = D.odds;
+  if (!O || !O.meetings || !O.meetings.length) return null;
+  var m0 = O.meetings[0], L = oddsList(m0.dist, O.lower), lead = L.slice().sort(function (a, b) { return b.p - a.p; });
+  var cut = oddsSide(m0.dist, O.lower, -1), hike = oddsSide(m0.dist, O.lower, 1), side = hike > cut ? 1 : -1;
+  var mid0 = (O.lower + O.upper) / 2, lastM = O.meetings[O.meetings.length - 1];
+  return { O: O, m0: m0, L: L, lead: lead, side: side, sideNow: side < 0 ? cut : hike,
+    sideWeek: O.week ? oddsSide(O.week.dist, O.lower, side) : null, sideMonth: O.month ? oddsSide(O.month.dist, O.lower, side) : null,
+    mid0: mid0, lastM: lastM, chg: lastM.mid - mid0 };
+}
+function renderOdds() {
+  var V = oddsView(), box = el("odds");
+  if (!V) { box.style.display = "none"; return; }
+  box.style.display = "";
+  var O = V.O, h = '<div class="fedHead"><b>What the market expects from the Fed</b><span>fed funds futures · ' + oddsDay(O.day) + " close</span></div>";
+  h += '<div class="oddsNext">' + dayName(V.m0.date) + " decision: " + V.lead.filter(function (x) { return x.p >= 0.005; }).map(function (x) { return oddsPct(x.p) + " " + oddsMove(x.steps); }).join(" · ") + "</div>";
+  h += '<div class="oddsBar">' + V.L.map(function (x) { return '<i style="width:' + (x.p * 100).toFixed(1) + "%;background:" + oddsCol(x.steps) + '"></i>'; }).join("") + "</div>";
+  var word = V.side < 0 ? "a cut" : "a hike";
+  h += '<div class="oddsSub">Odds of ' + word + " then: <b>" + oddsPct(V.sideNow) + "</b> now" +
+    (V.sideWeek != null ? " · " + oddsPct(V.sideWeek) + " a week ago" : "") +
+    (V.sideMonth != null ? " · " + oddsPct(V.sideMonth) + " a month ago" : "") +
+    (V.sideWeek == null && V.sideMonth == null ? " · earlier readings fill in as prices build up" : "") + "</div>";
+  h += '<div class="oddsHead2">Where the market sees the Fed’s range after each meeting (now ' + oddsRange(Math.round(O.lower * 100)) + ")</div>";
+  O.meetings.forEach(function (m) {
+    var L = oddsList(m.dist, O.lower), best = L.slice().sort(function (a, b) { return b.p - a.p; })[0], d = m.mid - V.mid0;
+    h += '<div class="oddsRow"><span class="d">' + oddsDay(m.date) + '</span><span class="r">' + oddsRange(best.lo) + " <i>" + oddsPct(best.p) + '</i><span class="oddsBar sm">' +
+      L.map(function (x) { return '<i style="width:' + (x.p * 100).toFixed(1) + "%;background:" + oddsCol(x.steps) + '"></i>'; }).join("") + '</span></span><span class="x">' +
+      (Math.abs(d) < 0.005 ? "no change" : (d < 0 ? "−" : "+") + Math.abs(d).toFixed(2) + " pt") + "</span></div>";
+  });
+  h += '<div class="oddsFoot">Worked out from 30-day fed funds futures (CBOT, prices via Yahoo) with the method of CME’s FedWatch, so close to CME’s numbers but not identical. Blue = cuts, gray = hold, orange = hikes. Right column: the expected change from today’s range. <span class="fedLink" data-open="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html">CME FedWatch</span></div>';
+  box.innerHTML = h;
+}
+
 function renderSegs() { Array.prototype.forEach.call(document.querySelectorAll("#segs span[data-r]"), function (s) { s.className = !VIEW && +s.getAttribute("data-r") === PRESET ? "on" : ""; }); }
 function renderAll() {
   renderFed();
+  try { renderOdds(); } catch (e) { el("odds").textContent = "Market odds: " + e.message; }
   renderSched(D.sched, SCHED_ALL);
   renderVerdict();
   renderSegs();
@@ -1940,11 +2137,12 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setFillColor(201, 162, 39); doc.rect(W - 176, bY + 6, 2, bh - 12, "F");
     font(false, 7.2, [235, 235, 240]);
     var src = "Sources: University of Michigan; New York Fed (consumer survey, supply-chain index); Philadelphia Fed (economists' survey); Cleveland Fed (market-based model); BLS (CPI, pay, producer and import prices); Atlanta Fed (wage tracker); EIA (oil, gasoline); Zillow (new-lease rents); mostly via FRED. " +
+      (page === 3 ? "Fed odds: CBOT 30-day fed funds futures (prices via Yahoo), Fed target range and effective rate (FRED), FOMC calendar (Federal Reserve); CME FedWatch's method. " : "") +
       "The scorecard is a simple reading of the data, not a forecast.";
     doc.text(doc.splitTextToSize(src, W - 176 - 40 - 110), 28, bY + 15);
     font(false, 7.5, [200, 200, 205]);
     doc.text("As of " + window.shareInfo().asOf, W - 188, bY + 20, { align: "right" });
-    doc.text(page + " of 2", W - 188, bY + 31, { align: "right" });
+    doc.text(page + " of " + (oddsView() ? 3 : 2), W - 188, bY + 31, { align: "right" });
     font(true, 12.5, [255, 255, 255]);
     doc.text("Inflation", W - 162, bY + 20);
     doc.text("Scorecard", W - 162, bY + 34);
@@ -2025,6 +2223,62 @@ window.printPdf = function (jsPDF, fonts) {
     font(false, 7.6, GRY); doc.text(doc.splitTextToSize(clean(sg.what), cols[k][1] - cols[k][0]).slice(0, 2), cols[k][0], H - 70);
   });
   banner(2);
+  // ---- 3. What the market expects from the Fed ----
+  var OV = oddsView();
+  if (OV) {
+    doc.addPage([W, H], "landscape");
+    var big = function (x) { var a = Math.abs(x.steps); return a === 1 ? "Quarter-Point " : a === 2 ? "Half-Point " : a ? (a * 0.25).toFixed(2) + "-Point " : ""; };
+    var ld = OV.lead[0], nd = oddsDay(OV.m0.date), second = OV.lead[1] && OV.lead[1].p >= 0.05 ? OV.lead[1] : null;
+    var hl = ld.steps === 0 ? "Markets Expect the Fed to Hold on " + nd + " (" + oddsPct(ld.p) + ")" + (second ? "; a " + big(second) + (second.steps < 0 ? "Cut" : "Hike") + " Is " + oddsPct(second.p) : "")
+      : "Markets See a " + big(ld) + (ld.steps < 0 ? "Cut" : "Hike") + " on " + nd + " as Most Likely (" + oddsPct(ld.p) + ")";
+    if (Math.abs(OV.chg) >= 0.1) hl += ", and About " + Math.abs(OV.chg).toFixed(2) + " Points of " + (OV.chg < 0 ? "Cuts" : "Hikes") + " by " + oddsDay(OV.lastM.date) + ", " + OV.lastM.date.slice(0, 4);
+    dy = headline(hl);
+    var CUTC = [0, 119, 200], HOLDC = [130, 130, 136], HIKEC = [214, 120, 0], colOf = function (st) { return st < 0 ? CUTC : st > 0 ? HIKEC : HOLDC; };
+    // left: the next meeting's odds, with a week and a month ago
+    var LA = 54, RA = 372, TA = 138 + dy, BA = H - 104;
+    titles(LA, RA, 50 + dy, "Odds for the " + nd + " Decision", "From fed funds futures; target range now " + oddsRange(Math.round(OV.O.lower * 100)));
+    var outs = OV.L.filter(function (x) { return x.p >= 0.005; });
+    var weekL = OV.O.week ? oddsList(OV.O.week.dist, OV.O.lower) : [], monthL = OV.O.month ? oddsList(OV.O.month.dist, OV.O.lower) : [];
+    var pOf = function (list, st) { var f = list.filter(function (x) { return x.steps === st; })[0]; return f ? f.p : 0; };
+    var bandH = Math.min(70, (BA - TA) / Math.max(1, outs.length)), labW = 118, barW = RA - LA - labW - 44;
+    outs.forEach(function (x, k) {
+      var y = TA + k * bandH, c = colOf(x.steps);
+      var mv = oddsMove(x.steps).replace("¼", "1/4").replace("½", "1/2").replace("¾", "3/4"); font(true, 10.5, INK); doc.text(clean(mv.charAt(0).toUpperCase() + mv.slice(1)), LA, y + 14);
+      font(false, 8, GRY); doc.text(clean(oddsRange(x.lo)), LA, y + 25);
+      doc.setFillColor(c[0], c[1], c[2]); doc.rect(LA + labW, y + 5, Math.max(1, barW * x.p), 13, "F");
+      font(true, 10.5, c); doc.text(oddsPct(x.p), LA + labW + barW * x.p + 5, y + 15);
+      var rows2 = [["week ago", OV.O.week ? pOf(weekL, x.steps) : null], ["month ago", OV.O.month ? pOf(monthL, x.steps) : null]];
+      rows2.forEach(function (r, j) {
+        if (r[1] == null) return;
+        var yy = y + 22 + j * 9;
+        doc.setFillColor(Math.round(255 - (255 - c[0]) * 0.35), Math.round(255 - (255 - c[1]) * 0.35), Math.round(255 - (255 - c[2]) * 0.35));
+        doc.rect(LA + labW, yy, Math.max(1, barW * r[1]), 6, "F");
+        font(false, 7.5, GRY); doc.text(oddsPct(r[1]) + " " + r[0], LA + labW + barW * r[1] + 5, yy + 5.5);
+      });
+    });
+    // right: the expected range midpoint after each meeting
+    var LB = 452, RB = W - 54, TB = 138 + dy, BB = H - 112;
+    titles(LB, RB, 50 + dy, "Expected Fed Rate After Each Meeting", "Probability-weighted midpoint of the target range, %");
+    var ms = OV.O.meetings, vals = ms.map(function (m) { return m.mid; }).concat([OV.mid0]);
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), st = hi - lo > 1 ? 0.25 : 0.125;
+    lo = Math.floor((lo - 0.06) / st) * st; hi = Math.ceil((hi + 0.06) / st) * st;
+    if (hi - lo < 0.5) { lo -= 0.125; hi += 0.125; }
+    var XB = function (i) { return LB + 30 + i * (RB - LB - 40) / Math.max(1, ms.length - 1); }, YB = function (v) { return BB - (v - lo) / (hi - lo) * (BB - TB); };
+    doc.setLineWidth(0.5);
+    for (var g = lo; g <= hi + 1e-9; g += st) { doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.line(LB + 22, YB(g), RB, YB(g)); font(false, 8, GRY); doc.text(g.toFixed(st < 0.25 ? 3 : 2), LB + 18, YB(g) + 3, { align: "right" }); }
+    doc.setDrawColor(HOLDC[0], HOLDC[1], HOLDC[2]); doc.setLineDashPattern([3, 3], 0); doc.line(LB + 22, YB(OV.mid0), RB, YB(OV.mid0)); doc.setLineDashPattern([], 0);
+    font(false, 8, GRY); doc.text("today " + OV.mid0.toFixed(3), RB, YB(OV.mid0) - 4, { align: "right" });
+    doc.setDrawColor(CUTC[0], CUTC[1], CUTC[2]); doc.setLineWidth(2);
+    for (var i = 1; i < ms.length; i++) doc.line(XB(i - 1), YB(ms[i - 1].mid), XB(i), YB(ms[i].mid));
+    ms.forEach(function (m, i) {
+      doc.setFillColor(CUTC[0], CUTC[1], CUTC[2]); doc.circle(XB(i), YB(m.mid), 2.6, "F");
+      font(true, 8.5, CUTC); doc.text(m.mid.toFixed(2), XB(i), YB(m.mid) + (m.mid <= OV.mid0 ? 13 : -7), { align: "center" });
+      font(false, 8, GRY); doc.text(clean(oddsDay(m.date)) + (i === 0 || m.date.slice(0, 4) !== ms[i - 1].date.slice(0, 4) ? " '" + m.date.slice(2, 4) : ""), XB(i), BB + 14, { align: "center" });
+    });
+    font(false, 7.6, GRY);
+    doc.text(doc.splitTextToSize(clean("Prices as of the " + oddsDay(OV.O.day) + " close. Worked out with the method of CME's FedWatch, so close to CME's numbers but not identical."), RB - LA).slice(0, 2), LA, H - 64);
+    banner(3);
+  }
   return doc;
 };
 
