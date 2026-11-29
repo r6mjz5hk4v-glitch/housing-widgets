@@ -615,7 +615,8 @@ const getWages = () => fredSet({ ahe: "CES0500000003", eci: "ECIWAG", atl: "FRBA
 // energy: WTI crude ($/barrel), regular gasoline ($/gallon, weekly), Henry Hub natural gas ($/MMBtu)
 const getEnergy = () => fredSet({ wti: "DCOILWTICO", gas: "GASREGW", ng: "DHHNGSP" }, true);
 // the pipeline: producer prices for final demand, and import prices
-const getPipe = () => fredSet({ ppi: "PPIFIS", imp: "IR" });
+// food and goods prices in CPI, and import prices (measured before tariffs)
+const getPipe = () => fredSet({ food: "CPIUFDSL", groc: "CUSR0000SAF11", goods: "CUSR0000SACL1E", imp: "IR" });
 // shelter: CPI shelter, and rent of primary residence
 const getShelter = () => fredSet({ shelter: "CUSR0000SAH1", rent: "CUSR0000SEHA" });
 
@@ -661,7 +662,7 @@ function pressSeries(s) {
   return {
     ahe: Y(g("wages", "ahe")), eci: Y(g("wages", "eci")), atl: g("wages", "atl") || {},
     wti: Y(g("energy", "wti")), gas: Y(g("energy", "gas")), ng: Y(g("energy", "ng")),
-    ppi: Y(g("pipe", "ppi")), imp: Y(g("pipe", "imp")), gscpi: P.gscpi || {},
+    food: Y(g("pipe", "food")), groc: Y(g("pipe", "groc")), goods: Y(g("pipe", "goods")), imp: Y(g("pipe", "imp")), gscpi: P.gscpi || {},
     shelter: Y(g("shelter", "shelter")), rent: Y(g("shelter", "rent")), zori: Y(P.zori),
     wtiPrice: g("energy", "wti") || {},
   };
@@ -671,7 +672,8 @@ function pressTrend(ps) {
   const groups = [
     { key: "wages", name: "Wages", k: "ahe", tol: 0.2 },
     { key: "energy", name: "Oil", k: "wti", tol: 3 },
-    { key: "pipe", name: "Producer Prices", k: "ppi", tol: 0.2 },
+    { key: "food", name: "Food", k: "food", tol: 0.2 },
+    { key: "goods", name: "Goods", k: "goods", tol: 0.2 },
     { key: "shelter", name: "Shelter", k: "shelter", tol: 0.2 },
   ];
   return groups.map((gr) => {
@@ -1096,11 +1098,11 @@ async function refresh(s, inApp, say, live) {
     step("umich", "Michigan", getUmich),
     step("wages", "wages", getWages),
     step("energy", "energy prices", getEnergy),
-    step("pipe", "producer and import prices", getPipe),
+    step("pipe", "food, goods and import prices", getPipe),
     step("shelter", "shelter prices", getShelter),
     step("clevPath", "the market model's path", getClevPath),
     (async () => {
-      const ids = { cpi: "CPIAUCSL", pce: "PCEPI", clev: "EXPINF1YR", fomc: "PCECTPIMD", emp: "CES0500000003", eci: "ECIWAG", ppi: "PPIFIS", imp: "IR" };
+      const ids = { cpi: "CPIAUCSL", pce: "PCEPI", clev: "EXPINF1YR", fomc: "PCECTPIMD", emp: "CES0500000003", eci: "ECIWAG", imp: "IR" };
       const cal = {};
       await Promise.all(Object.entries(ids).map(async ([k, id]) => { cal[k] = await releaseDates(id); }));
       s.cal = cal;
@@ -1184,7 +1186,8 @@ const FIX_SRC = {
   emp: { step: "wages", page: "https://fred.stlouisfed.org/series/CES0500000003" },
   eci: { step: "wages", page: "https://fred.stlouisfed.org/series/ECIWAG" },
   atl: { step: "wages", page: "https://www.atlantafed.org/chcs/wage-growth-tracker" },
-  ppi: { step: "pipe", page: "https://fred.stlouisfed.org/series/PPIFIS" },
+  food: { step: "pipe", page: "https://fred.stlouisfed.org/series/CPIUFDSL" },
+  goods: { step: "pipe", page: "https://fred.stlouisfed.org/series/CUSR0000SACL1E" },
   imp: { step: "pipe", page: "https://fred.stlouisfed.org/series/IR" },
   energy: { step: "energy", page: "https://fred.stlouisfed.org/series/DCOILWTICO" },
   gscpi: { step: "gscpi", page: "https://www.newyorkfed.org/research/policy/gscpi" },
@@ -1278,7 +1281,8 @@ function schedule(s) {
   rows.push(exact("eci", "wages", "Wages: Employment Cost Index", "BLS, quarterly", pl("eci"), s.cal && s.cal.eci, 3, "7:30a"));
   const at = pl("atl");
   if (at) { const n = mIdx(at) + 2, f = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}-08`; rows.push(approx("atl", "wages", "Wages: Atlanta Fed tracker", "monthly, via FRED", at, f, addDays(f, 12), "")); }
-  rows.push(exact("ppi", "pipe", "Producer prices", "BLS, monthly", pl("ppi"), s.cal && s.cal.ppi, 1, "7:30a"));
+  rows.push(exact("food", "pipe", "Food prices (CPI)", "BLS, monthly, with CPI", pl("food"), s.cal && s.cal.cpi, 1, "7:30a"));
+  rows.push(exact("goods", "pipe", "Core goods prices (CPI)", "BLS, monthly, with CPI", pl("goods"), s.cal && s.cal.cpi, 1, "7:30a"));
   rows.push(exact("imp", "pipe", "Import prices", "BLS, monthly", pl("imp"), s.cal && s.cal.imp, 1, "7:30a"));
   const en = pl("wti");
   rows.push({ key: "energy", name: "Oil, gasoline, natural gas", every: "EIA via FRED; daily and weekly, shown as monthly averages", last: en ? mLabel(en) + (en === today.slice(0, 7) ? " so far" : "") : "–", main: "daily", sub: "gasoline Mondays", late: !!(s.src.energy && s.src.energy.err && !en), why: why("energy"), sort: "9997" });
@@ -1363,13 +1367,15 @@ function signals(s) {
   const add = (sg) => { if (sg.dir != null) { sg.strength = Math.min(5, Math.abs(sg.d) / sg.thr); out.push(sg); } };
   // 1. Momentum: the last 3 months at an annual pace vs the past year
   const cpi = L(A.cpi), c3 = A.cpiIx ? annual3(A.cpiIx) : {}, c3L = L(c3);
-  if (cpi && c3L) {
-    const d = c3L.v - cpi.v, dir = dirOf(d, 0.3);
-    add({ key: "mom", name: "Today's inflation", m: cpi.m, value: pct1(cpi.v), d, thr: 0.3, dir,
-      note: dir > 0 ? `The last 3 months ran hotter: ${pct1(c3L.v)} at an annual pace` : dir < 0 ? `The last 3 months ran cooler: ${pct1(c3L.v)} at an annual pace` : `The last 3 months ran at about the same pace (${pct1(c3L.v)} annualized)`,
-      short: dir > 0 ? "Prices Rose Faster in the Last 3 Months" : dir < 0 ? "Prices Rose More Slowly in the Last 3 Months" : "Inflation's Pace Is Steady",
-      what: "Consumer prices (CPI) compared with a year earlier. The arrow compares the last 3 months, at an annual pace, with the past year.",
-      lines: [{ k: "cpi", label: "Past 12 months", col: "#FFFFFF", w: 2.2 }, { k: "cpi3", label: "Last 3 months, annualized", col: "#FF9F0A", w: 1.6 }] });
+  // 1. Food: food prices vs a year earlier, now vs 6 months ago
+  const fd = L(P.food);
+  if (fd) {
+    const then = ago(P.food, fd.m, 6), d = then == null ? null : fd.v - then, dir = dirOf(d, 0.3), gr = L(P.groc);
+    add({ key: "food", name: "Food", m: fd.m, value: pct1(fd.v), d, thr: 0.3, dir,
+      note: (dir > 0 ? `Food prices rising faster (${pct1(then)} six months ago)` : dir < 0 ? `Food prices rising more slowly (${pct1(then)} six months ago)` : `Food prices steady (${then != null ? pct1(then) : "–"} six months ago)`) + (gr ? `; groceries ${pct1(gr.v)}` : ""),
+      short: dir > 0 ? `Food Prices Rising Faster, at ${pct1(fd.v)}` : dir < 0 ? `Food Price Increases Easing to ${pct1(fd.v)}` : `Food Prices Steady at ${pct1(fd.v)}`,
+      what: "Food prices in CPI (groceries and restaurants together) and groceries alone, vs a year earlier (BLS). Food is about an eighth of what households spend in CPI.",
+      lines: [{ k: "food", label: "Food", col: "#FFFFFF", w: 2.2 }, { k: "groc", label: "Groceries", col: "#30D158", w: 1.8 }] });
   }
   // 2. What people expect next year vs inflation now
   const ex = expBlend(s), exL = L(ex);
@@ -1413,15 +1419,15 @@ function signals(s) {
       what: "West Texas crude oil and regular gasoline vs a year earlier (monthly averages; this month so far). Energy moves quickly into prices.",
       lines: [{ k: "wti", label: "Oil", col: "#FF9F0A", w: 2.2 }, { k: "gas", label: "Gasoline", col: "#FFD60A", w: 1.8 }] });
   }
-  // 5. Producer prices: now vs 6 months ago
-  const pp = L(P.ppi);
-  if (pp) {
-    const then = ago(P.ppi, pp.m, 6), d = then == null ? null : pp.v - then, dir = dirOf(d, 0.3);
-    add({ key: "ppi", name: "Producer prices", m: pp.m, value: pct1(pp.v), d, thr: 0.3, dir,
-      note: dir > 0 ? `What businesses charge each other is rising faster (${pct1(then)} six months ago)` : dir < 0 ? `What businesses charge each other is easing (${pct1(then)} six months ago)` : `Steady (${then != null ? pct1(then) : "–"} six months ago)`,
-      short: dir > 0 ? `Producer Prices Rising Faster, at ${pct1(pp.v)}` : dir < 0 ? `Producer Prices Easing to ${pct1(pp.v)}` : `Producer Prices Steady at ${pct1(pp.v)}`,
-      what: "Prices businesses get for what they sell (BLS producer prices, final demand) and import prices, vs a year earlier. They tend to show up in consumer prices later.",
-      lines: [{ k: "ppi", label: "Producer prices", col: "#FFFFFF", w: 2.2 }, { k: "imp", label: "Import prices", col: "#64D2FF", w: 1.8 }] });
+  // 5. Goods: what you pay for things other than food and energy, now vs 6 months ago
+  const gd = L(P.goods);
+  if (gd) {
+    const then = ago(P.goods, gd.m, 6), d = then == null ? null : gd.v - then, dir = dirOf(d, 0.3), im = L(P.imp);
+    add({ key: "goods", name: "Goods", m: gd.m, value: pct1(gd.v), d, thr: 0.3, dir,
+      note: (dir > 0 ? `Goods prices rising faster (${pct1(then)} six months ago)` : dir < 0 ? `Goods prices easing (${pct1(then)} six months ago)` : `Goods prices steady (${then != null ? pct1(then) : "–"} six months ago)`) + (im ? `; import prices ${pct1(im.v)}` : ""),
+      short: dir > 0 ? `Goods Prices Rising Faster, at ${pct1(gd.v)}` : dir < 0 ? `Goods Prices Easing to ${pct1(gd.v)}` : `Goods Prices Steady at ${pct1(gd.v)}`,
+      what: "What you pay for things other than food and energy (cars, furniture, clothes, appliances; BLS core goods in CPI), and import prices, vs a year earlier. Tariffs show up in goods prices; import prices are measured before tariffs, so they show whether foreign sellers are absorbing them.",
+      lines: [{ k: "goods", label: "Core goods", col: "#FFFFFF", w: 2.2 }, { k: "imp", label: "Import prices", col: "#64D2FF", w: 1.8 }] });
   }
   // 6. Rents on new leases vs rent in CPI
   const z = L(P.zori), r = L(P.rent);
@@ -1464,7 +1470,7 @@ function signals(s) {
 const DIRCOL = { "-1": "#64D2FF", "0": "#98989F", "1": "#FF9F0A" }, ARROW = { "-1": "↓", "0": "→", "1": "↑" };
 // The small face: the verdict as a colored badge, then one tile per signal (arrow and a
 // short name, tinted by direction), then CPI now and expected over the next year
-const TILE_NAMES = [["mom", "CPI"], ["exp", "Expect"], ["wages", "Wages"], ["oil", "Oil"], ["ppi", "PPI"], ["rent", "Rents"], ["lr", "Long"], ["supply", "Supply"]];
+const TILE_NAMES = [["food", "Food"], ["exp", "Expect"], ["wages", "Wages"], ["oil", "Oil"], ["goods", "Goods"], ["rent", "Rents"], ["lr", "Long"], ["supply", "Supply"]];
 function face(s) {
   const G = signals(s), M = model(s);
   // laid out on a 510 grid, drawn at the widget's real size (170 points) at the
@@ -1966,7 +1972,7 @@ function renderTables() {
   });
   el("tbl").innerHTML = h;
   var pr = [["Hourly pay", "ahe", "private workers"], ["Wage costs", "eci", "Employment Cost Index, quarterly"], ["Typical worker's raise", "atl", "Atlanta Fed tracker"], ["Oil", "wti", "West Texas crude"], ["Gasoline", "gas", "regular, weekly"], ["Natural gas", "ng", "Henry Hub"],
-    ["Producer prices", "ppi", "final demand"], ["Import prices", "imp", ""], ["Supply-chain pressure", "gscpi", "NY Fed index; 0 is normal"], ["Shelter in CPI", "shelter", ""], ["Rent in CPI", "rent", ""], ["Rents on new leases", "zori", "Zillow"]];
+    ["Food", "food", "groceries and restaurants"], ["Groceries", "groc", "food at home"], ["Core goods", "goods", "not food or energy"], ["Import prices", "imp", "before tariffs"], ["Supply-chain pressure", "gscpi", "NY Fed index; 0 is normal"], ["Shelter in CPI", "shelter", ""], ["Rent in CPI", "rent", ""], ["Rents on new leases", "zori", "Zillow"]];
   var g = "<tr><th style='text-align:left;padding-top:14px'>Pressures</th><th>Now</th><th>6 mo ago</th><th>As of</th></tr>";
   pr.forEach(function (r) {
     var x = lv(r[1]), unit = r[1] === "gscpi" ? "sd" : "", then = x ? at(r[1], x.i - 6, r[1] === "eci" ? 2 : 0) : null;
