@@ -1497,46 +1497,43 @@ function face(s) {
   box(W - pad - bw, 28, bw, 44, 22, col);
   text(badge, W - pad - bw, 36, bw, 34, bs, "#1C1C1E", "heavy", "center");
   // the tiles: 2 rows of 4
-  const by = 90, gap = 10, tw = (W - 2 * pad - 3 * gap) / 4, th = 138;
+  const by = 90, gap = 10, tw = (W - 2 * pad - 3 * gap) / 4, th = 118;
   const tint = { "1": ["#FF9F0A", 0.18], "-1": ["#64D2FF", 0.16], "0": ["#2C2C2E", 1] };
   TILE_NAMES.forEach(([key, label], k) => {
     const x = pad + (k % 4) * (tw + gap), y = by + Math.floor(k / 4) * (th + gap);
     const sg = G.list.find((g) => g.key === key), d = sg ? String(sg.dir) : null;
     const [bg, a] = d ? tint[d] : ["#2C2C2E", 0.5];
     box(x, y, tw, th, 24, bg, a);
-    text(d ? ARROW[d] : "–", x, y + 18, tw, 62, 50, d ? (d === "0" ? "#AEAEB2" : DIRCOL[d]) : "#636366", "heavy", "center");
-    text(label, x, y + 86, tw, 36, 26, d ? "#F2F2F7" : "#8E8E93", "bold", "center");
+    text(d ? ARROW[d] : "–", x, y + 12, tw, 56, 44, d ? (d === "0" ? "#AEAEB2" : DIRCOL[d]) : "#636366", "heavy", "center");
+    text(label, x, y + 72, tw, 34, 25, d ? "#F2F2F7" : "#8E8E93", "bold", "center");
   });
-  // the bottom row in two halves. Left: CPI over the past year → what people expect over
-  // the next year (colored by that signal). Right: the market's odds for the next Fed meeting
+  // the bottom: two full-width lines, each label on the left and its number on the right.
+  // Widths come from the text (about 0.62 of the font size per heavy character), so
+  // nothing is cut off. Line 1: CPI over the past year -> what people expect next year
+  // (colored by that signal). Line 2: the market's likeliest outcome at the next Fed meeting.
   const cpi = M.cpi ? M.cpi.v.toFixed(1) + "%" : "–", ex = G.list.find((x) => x.key === "exp");
   const exCol = ex ? (String(ex.dir) === "0" ? "#AEAEB2" : DIRCOL[String(ex.dir)]) : "#8E8E93";
-  const xl = pad + 6, xr = W / 2 + 18, cw = 27 * 0.64; // about 0.64 of the font size per heavy character
-  box(W / 2 - 1, 404, 2, 70, 1, "#3A3A3C");
-  text(cpi, xl, 412, 120, 36, 27, "#FFFFFF", "heavy");
-  const ax = xl + Math.round(cpi.length * cw) + 8;
-  text("→", ax, 412, 30, 36, 25, "#8E8E93", "bold");
-  text(ex ? ex.value : "–", ax + 30, 412, W / 2 - ax - 34, 36, 27, exCol, "heavy");
-  text("past → next year", xl, 448, W / 2 - xl - 8, 26, 18, "#8E8E93", "semi");
+  const y0 = by + 2 * (th + gap), xl = pad + 4, xr = W - pad - 4, wOf = (str, size) => Math.ceil(str.length * size * 0.62) + 6;
+  text("Inflation", xl, y0 + 18, 200, 36, 27, "#AEAEB2", "bold");
+  text("past year → next", xl, y0 + 52, 230, 26, 20, "#8E8E93", "semi");
+  const exV = ex ? ex.value : "–", exW = wOf(exV, 33), leftV = `${cpi} →`, leftW = wOf(leftV, 33);
+  text(exV, xr - exW, y0 + 16, exW, 42, 33, exCol, "heavy", "right");
+  text(leftV, xr - exW - leftW - 4, y0 + 16, leftW, 42, 33, "#FFFFFF", "heavy", "right");
+  box(pad, y0 + 86, W - 2 * pad, 2, 1, "#3A3A3C");
   const fo = s.fedodds, today = todayCT(), m0 = fo && fo.meetings && fo.meetings.find((m) => m.date >= today);
   if (m0) {
-    const base = Math.round(fo.lower * 100);
-    let cut = 0, hike = 0, hold = 0;
-    Object.entries(m0.dist).forEach(([lo, q]) => { const st = Math.round((+lo - base) / 25); if (st < 0) cut += q; else if (st > 0) hike += q; else hold += q; });
-    const pc = (q) => `${Math.round(q * 100)}%`;
-    const [lab, col] = Math.max(cut, hike) >= 0.1 ? (cut >= hike ? [`${pc(cut)} cut`, "#64D2FF"] : [`${pc(hike)} hike`, "#FF9F0A"]) : [`${pc(hold)} hold`, "#E5E5EA"];
-    text(lab, xr, 412, W - pad - xr - 70, 36, 27, col, "heavy");
-    text(`Fed ${ctDay(m0.date)}`, xr, 448, W - pad - xr, 26, 18, "#8E8E93", "semi");
-    // a mini bar: cut, hold, hike
-    const bx = W - pad - 64, bw = 58;
-    box(bx, 425, bw, 10, 5, "#3A3A3C");
-    let x = bx;
-    [[cut, "#64D2FF"], [hold, "#8E8E93"], [hike, "#FF9F0A"]].forEach(([q, c]) => { if (q > 0.01) { dc.setFillColor(new Color(c)); dc.fillRect(R(x, 425, bw * q, 10)); x += bw * q; } });
+    const base = Math.round(fo.lower * 100), steps = {};
+    Object.entries(m0.dist).forEach(([lo, q]) => { const st = Math.round((+lo - base) / 25); steps[st] = (steps[st] || 0) + q; });
+    const [st, q] = Object.entries(steps).map(([k, v]) => [+k, v]).sort((a, b) => b[1] - a[1])[0];
+    const size = { 1: "¼", 2: "½", 3: "¾" }[Math.abs(st)] || `${(Math.abs(st) * 0.25).toFixed(2)} pt`;
+    const big = `${Math.round(q * 100)}% ${st < 0 ? "cut" : st > 0 ? "hike" : "hold"}`, col = st < 0 ? "#64D2FF" : st > 0 ? "#FF9F0A" : "#E5E5EA";
+    const bigW = wOf(big, 33);
+    text(big, xr - bigW, y0 + 100, bigW, 42, 33, col, "heavy", "right");
+    text(`Fed ${ctDay(m0.date)}${st ? `, ${st < 0 ? "cut" : "hike"} ${size}` : ""}`, xl, y0 + 104, xr - bigW - xl - 8, 36, 27, "#AEAEB2", "bold");
   } else {
     // no odds yet: the next meeting's date, from the Fed's calendar
     const nx = s.fedcal && s.fedcal.meetings && s.fedcal.meetings.find((m) => m.end >= today);
-    text(nx ? `Fed ${ctDay(nx.end)}` : "Fed odds", xr, 412, W - pad - xr, 36, 24, "#C7C7CC", "heavy");
-    text("odds load in the app", xr, 448, W - pad - xr, 26, 18, "#8E8E93", "semi");
+    text(`${nx ? `Fed ${ctDay(nx.end)}` : "Fed"}: odds load in the app`, xl, y0 + 106, xr - xl, 34, 24, "#AEAEB2", "bold");
   }
   return dc.getImage();
 }
