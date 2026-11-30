@@ -1,6 +1,10 @@
 {
  "MortgageSpreadWidget.js": [
   {
+   "d": "2026-11-30",
+   "t": "Both forecast charts now label only the newest round, and tables under them (beside them in the PDF) show how MBA's and the forecasters' calls moved from round to round, so the labels no longer pile up."
+  },
+  {
    "d": "2026-11-26",
    "t": "Forecast labels say whose forecast each line is and which round (\"MBA Oct '26: 210 bps by Q4 2028\"). On the PDF they sit in a column tied to their lines and no longer run off the slide; on screen a key under each chart lists every round."
   },

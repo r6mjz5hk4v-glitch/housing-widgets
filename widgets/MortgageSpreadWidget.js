@@ -886,23 +886,21 @@ window.printPdf = function (jsPDF, fonts) {
       "Expected path = 10-year yield minus the term premium; approximate, since the model's premium is for a zero-coupon bond. The premium posts about a week behind.");
   }
 
-  // forecast labels in a column right of the chart, each tied to its line's end by a thin
-  // line in its color; the column is as wide as the longest label
-  function labW(items) {
-    var mw = 0;
-    items.forEach(function (it) { font(it.b, 9, it.c); mw = Math.max(mw, doc.getTextWidth(it.t)); });
-    return Math.min(300, Math.max(90, mw));
-  }
-  function sideLabels(items, R, T, B) {
-    items.sort(function (p, q) { return p.y - q.y; });
-    items.forEach(function (it, k) { it.ly = it.y; if (k && it.ly - items[k - 1].ly < 12) it.ly = items[k - 1].ly + 12; });
-    var ov = items.length ? items[items.length - 1].ly - B : 0;
-    if (ov > 0) items.forEach(function (it) { it.ly = Math.max(T, it.ly - ov); });
-    items.forEach(function (it) {
-      doc.setDrawColor(it.c[0], it.c[1], it.c[2]); doc.setLineWidth(0.6);
-      doc.line(it.x + 3, it.y, R + 8, it.ly); doc.line(R + 8, it.ly, R + 12, it.ly);
-      font(it.b, 9, it.c); doc.text(it.t, R + 15, it.ly + 3.2);
+  // a "how the call has moved" table in the column right of a chart; returns the y below it
+  function pdfRev(R, x0, x1, y, title, sub, c, cOld, fmt) {
+    if (!R) return y;
+    var cw = Math.min(50, (x1 - x0 - 70) / R.cols.length);
+    font(true, 10.5, INK); doc.text(title, x0, y);
+    font(false, 8, GRY); doc.text(sub, x0, y + 12);
+    y += 32;
+    R.cols.forEach(function (q, j) { font(true, 8.5, GRY); doc.text(qShort(q), x1 - (R.cols.length - 1 - j) * cw, y, { align: "right" }); });
+    doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.setLineWidth(0.6); doc.line(x0, y + 5, x1, y + 5);
+    R.rows.forEach(function (r, k) {
+      var yy = y + 20 + k * 16, cc = r.latest ? c : cOld;
+      font(r.latest, 9.5, cc); doc.text(r.name, x0, yy);
+      r.vals.forEach(function (v, j) { font(r.latest, 9.5, cc); doc.text(v == null ? "-" : fmt(v), x1 - (R.cols.length - 1 - j) * cw, yy, { align: "right" }); });
     });
+    return y + 20 + R.rows.length * 16 + 18;
   }
   // ---- 4. Where the spread is headed ----
   if (SFM) {
@@ -913,10 +911,7 @@ window.printPdf = function (jsPDF, fonts) {
     titles(top, "Mortgage Spread: Freddie Mac 30-Year Minus 10-Year Treasury, Actual and MBA Forecast",
       "Weekly, bps · MBA implied spread = its 30-year forecast minus its 10-year forecast" + (SFM.F.mba ? " (" + SFM.F.mba.vintage + ")" : ""));
     var stS = nice(SFM.hi - SFM.lo, 5), loS = Math.floor((SFM.lo - stS * 0.4) / stS) * stS, hiS = Math.ceil((SFM.hi + stS * 0.4) / stS) * stS;
-    var labS = [];
-    if (lmq) labS.push({ q: lmq, t: "MBA " + fcV(SFM.F.mba.vintage) + " (latest): " + lmq.v + " bps by " + tfcQ(lmq.q), c: GOLD, b: true });
-    SFM.old.forEach(function (o, k) { var e = o.q[o.q.length - 1]; labS.push({ q: e, t: "MBA " + fcV(o.vintage) + ": " + e.v + " bps by " + tfcQ(e.q), c: k ? [186, 156, 86] : [160, 124, 40], b: false }); });
-    var LS = 70, RS = W - 50 - labW(labS), TS = top + 58, BS = H - 92;
+    var LS = 70, RS = W - 270, TS = top + 58, BS = H - 92;
     var XS = function (sd) { return LS + (ymdT(sd) - SFM.t0) / (SFM.t1 - SFM.t0) * (RS - LS); };
     var YS = function (v) { return BS - (v - loS) / (hiS - loS) * (BS - TS); };
     doc.setLineWidth(0.5);
@@ -946,7 +941,6 @@ window.printPdf = function (jsPDF, fonts) {
       for (var j = 1; j < o.q.length; j++) doc.line(XS(qMid(o.q[j - 1].q)), YS(o.q[j - 1].v), XS(qMid(o.q[j].q)), YS(o.q[j].v));
       doc.setLineDashPattern([], 0);
       o.q.forEach(function (x) { doc.setFillColor(c[0], c[1], c[2]); doc.circle(XS(qMid(x.q)), YS(x.v), 1.6, "F"); });
-      var e = o.q[o.q.length - 1];
     });
     if (SFM.mba.length) {
       doc.setDrawColor(GOLD[0], GOLD[1], GOLD[2]); doc.setLineWidth(2); doc.setLineDashPattern([5, 3], 0);
@@ -956,7 +950,12 @@ window.printPdf = function (jsPDF, fonts) {
       SFM.mba.forEach(function (x) { doc.setFillColor(GOLD[0], GOLD[1], GOLD[2]); doc.circle(XS(qMid(x.q)), YS(x.v), 2.2, "F"); });
     }
     doc.restoreGraphicsState();
-    sideLabels(labS.filter(function (it) { return SFM.inW(qMid(it.q.q)); }).map(function (it) { it.x = XS(qMid(it.q.q)); it.y = YS(it.q.v); return it; }), RS, TS, BS);
+    // only the newest round is labeled, above its line's end; the table on the right compares the rounds
+    if (lmq && SFM.inW(qMid(lmq.q))) {
+      var mtS = Math.max.apply(null, SFM.mba.map(function (x) { return x.v; }));
+      font(true, 9.5, GOLD); doc.text("MBA " + fcV(SFM.F.mba.vintage) + ": " + lmq.v + " bps by " + qShort(lmq.q), Math.min(XS(qMid(lmq.q)), RS - 2), Math.max(TS + 8, YS(mtS) - 8), { align: "right" });
+    }
+    pdfRev(revTable(sfcRounds(SFM.F), SFM.last[0]), RS + 34, W - 40, TS + 4, "How MBA's Call Has Moved", "Implied spread, bps; newest round first", GOLD, [176, 146, 76], function (v) { return String(v); });
     var lgS = [{ t: "Freddie Mac 30-yr minus 10-yr Treasury (weekly)", c: SPRO, lw: 1.9 }];
     if (SFM.F.mba) lgS.push({ t: "MBA implied, " + SFM.F.mba.vintage + (SFM.old.length ? " (earlier: " + SFM.old.map(function (o) { return o.vintage.slice(0, 3); }).join(", ") + ", lighter)" : " (quarterly)"), c: GOLD, lw: 2 });
     legend({ B: BS }, lgS);
@@ -968,14 +967,10 @@ window.printPdf = function (jsPDF, fonts) {
     doc.addPage([W, H], "landscape");
     var PGOLD = [196, 140, 0], PPUR = [142, 59, 184], PBL = [10, 98, 208];
     top = headline("Where the 10-Year Treasury Is Headed");
-    titles(top, "10-Year Treasury Yield: Actual, MBA Forecast and Professional Forecasters", "Monthly average, % · forecasts are quarterly averages plotted mid-quarter; earlier rounds lighter");
+    titles(top, "10-Year Treasury Yield: Actual, MBA Forecast and Professional Forecasters", "Monthly average, % · forecasts are quarterly averages plotted mid-quarter; earlier rounds lighter, compared in the tables");
     var stT = nice(TFM.hi - TFM.lo, 5), loT = Math.floor((TFM.lo - stT * 0.4) / stT) * stT, hiT = Math.ceil((TFM.hi + stT * 0.4) / stT) * stT;
-    var labT = [], emL = TFM.mba.length ? TFM.mba[TFM.mba.length - 1] : null, esL = TFM.spfNow.length ? TFM.spfNow[TFM.spfNow.length - 1] : null;
-    if (emL) labT.push({ q: emL, t: "MBA " + fcV(TFM.F.mba.vintage) + " (latest): " + emL.v.toFixed(1) + "% by " + tfcQ(emL.q), c: PGOLD, b: true });
-    TFM.mbaOld.forEach(function (o, k) { var e = o.q[o.q.length - 1]; labT.push({ q: e, t: "MBA " + fcV(o.name) + ": " + e.v.toFixed(1) + "% by " + tfcQ(e.q), c: k ? [186, 156, 86] : [160, 124, 40], b: false }); });
-    if (esL) labT.push({ q: esL, t: "Forecasters " + fcV(TFM.spfNew.vintage) + " survey (latest): " + esL.v.toFixed(2) + "% by " + tfcQ(esL.q), c: PPUR, b: true });
-    TFM.spfOld.forEach(function (o, k) { var e = o.q[o.q.length - 1]; labT.push({ q: e, t: "Forecasters " + fcV(o.vintage) + " survey: " + e.v.toFixed(2) + "% by " + tfcQ(e.q), c: k ? [176, 146, 204] : [146, 106, 184], b: false }); });
-    var LT = 70, RT = W - 50 - labW(labT), TT = top + 58, BT = H - 92;
+    var emL = TFM.mba.length ? TFM.mba[TFM.mba.length - 1] : null, esL = TFM.spfNow.length ? TFM.spfNow[TFM.spfNow.length - 1] : null;
+    var LT = 70, RT = W - 270, TT = top + 58, BT = H - 92;
     var XT = function (sd) { return LT + (ymdT(sd) - TFM.t0) / (TFM.t1 - TFM.t0) * (RT - LT); };
     var YT = function (v) { return BT - (v - loT) / (hiT - loT) * (BT - TT); };
     doc.setLineWidth(0.5);
@@ -1007,7 +1002,18 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setFillColor(PBL[0], PBL[1], PBL[2]); doc.circle(txT, tyT, 2.8, "F");
     font(true, 9, PBL); doc.text(TFM.last[1].toFixed(2) + "%", txT - 5, tyT - 6, { align: "right" });
     doc.restoreGraphicsState();
-    sideLabels(labT.filter(function (it) { return TFM.inW(qMid(it.q.q)); }).map(function (it) { it.x = XT(qMid(it.q.q)); it.y = YT(it.q.v); return it; }), RT, TT, BT);
+    // only the newest MBA round and the newest survey are labeled, the higher one above its end and
+    // the lower one below; the tables on the right compare the rounds
+    var labsT = [];
+    if (emL && TFM.inW(qMid(emL.q))) labsT.push({ x: XT(qMid(emL.q)), y: YT(emL.v), t: "MBA " + fcV(TFM.F.mba.vintage) + ": " + emL.v.toFixed(1) + "% by " + qShort(emL.q), c: PGOLD });
+    if (esL && TFM.inW(qMid(esL.q))) labsT.push({ x: XT(qMid(esL.q)), y: YT(esL.v), t: "Forecasters " + fcV(TFM.spfNew.vintage) + ": " + esL.v.toFixed(2) + "% by " + qShort(esL.q), c: PPUR });
+    labsT.sort(function (p, q) { return p.y - q.y; });
+    labsT.forEach(function (it, k) {
+      var below = labsT.length > 1 && k === 1, ly = below ? it.y + 15 : it.y - 8;
+      font(true, 9.5, it.c); doc.text(it.t, Math.min(it.x, RT - 2), Math.max(TT + 8, Math.min(BT - 4, ly)), { align: "right" });
+    });
+    var yR = pdfRev(revTable(tfcMbaRounds(TFM.F), TFM.last[0]), RT + 34, W - 40, TT + 4, "How MBA's Call Has Moved", "10-year Treasury, %; newest round first", PGOLD, [176, 146, 76], function (v) { return v.toFixed(1) + "%"; });
+    pdfRev(revTable(tfcSpfRounds(TFM.F), TFM.last[0]), RT + 34, W - 40, yR + 6, "How Forecasters' Call Has Moved", "Philadelphia Fed survey median, %; newest first", PPUR, [166, 126, 200], function (v) { return v.toFixed(2) + "%"; });
     var lgT = [{ t: "10-year Treasury (monthly average)", c: PBL, lw: 1.9 }];
     if (TFM.F.mba) lgT.push({ t: "MBA, " + TFM.F.mba.vintage, c: PGOLD, lw: 2 });
     if (TFM.spfNew) lgT.push({ t: "Professional forecasters (median), " + TFM.spfNew.vintage + " survey", c: PPUR, lw: 2 });
@@ -1883,9 +1889,13 @@ const DETAIL_HTML = `<!DOCTYPE html>
   .fclink { color:var(--gray); font-size:13px; font-weight:600; padding:10px 0 0; }
   .fclink span { color:#64A8FF; cursor:pointer; padding:4px 0; }
   .fcleg i.dash { background:none; border-top:3px dashed #FFD60A; height:0; }
-  .fckey { font-size:12px; color:#C7C7CC; margin:6px 0 2px; line-height:1.5; }
-  .fckey div { display:flex; align-items:center; gap:7px; }
-  .fckey i { display:inline-block; flex:0 0 18px; height:0; border-top:2.5px dashed; }
+  .fcrev { margin:10px 0 4px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .fcrevT { color:#98989F; font-weight:600; margin-bottom:4px; }
+  .fcrev table { border-collapse:collapse; width:100%; }
+  .fcrev th { color:#98989F; font-weight:600; text-align:right; padding:3px 2px 3px 8px; border-bottom:1px solid #3A3A3C; }
+  .fcrev td { text-align:right; padding:4px 2px 4px 8px; color:var(--rc); opacity:0.6; }
+  .fcrev td:first-child, .fcrev th:first-child { text-align:left; padding-left:0; }
+  .fcrev tr.new td { opacity:1; font-weight:700; }
   .legend i.dashg { background:none; border-top:3px dashed #C7C7CC; height:0; }
   html, body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   @media (max-width: 360px) {
@@ -1951,7 +1961,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="fcsub" id="sfcSub"></div>
     <div class="legend fcleg" id="sfcLeg"></div>
     <div style="position:relative"><svg id="sfcChart" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;height:230px"></svg><div id="sfcTouch" style="position:absolute;left:0;top:0;right:0;bottom:0;touch-action:pan-y"></div></div>
-    <div class="fckey" id="sfcKey"></div>
+    <div id="sfcKey"></div>
     <div class="fclink" id="sfcLink" style="display:none"></div>
     <div class="note" id="sfcNote"></div>
   </div>
@@ -1961,7 +1971,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="fcsub" id="tfcSub"></div>
     <div class="legend fcleg" id="tfcLeg"></div>
     <div style="position:relative"><svg id="tfcChart" xmlns="http://www.w3.org/2000/svg" style="display:block;width:100%;height:230px"></svg><div id="tfcTouch" style="position:absolute;left:0;top:0;right:0;bottom:0;touch-action:pan-y"></div></div>
-    <div class="fckey" id="tfcKey"></div>
+    <div id="tfcKey"></div>
     <div class="note" id="tfcNote"></div>
   </div>
 
@@ -2821,9 +2831,33 @@ function sfcModel() {
 }
 // "Nov 2026" -> "Nov '26", "Q3 2026" -> "Q3 '26"
 function fcV(v) { v = String(v || ""); return v.split(" ")[0] + " " + String.fromCharCode(8217) + v.slice(-2); }
-// the key under a forecast chart: every round, its line, its end value
-function fcKey(rows) {
-  return rows.map(function (r) { return '<div><i style="border-top-color:' + r.c + ";opacity:" + r.op + ";border-top-style:" + (r.dot ? "dotted" : "dashed") + '"></i><span' + (r.op === 1 ? ' style="color:#fff;font-weight:600"' : "") + ">" + r.t + "</span></div>"; }).join("");
+// How a forecaster's call has moved: each round's forecast for Q4 of each year the newest
+// round covers from today on (at most 4; its last quarter if it reaches no Q4), newest first.
+// rounds: [{ name, q: [{ q, v }] }], newest first
+function revTable(rounds, today) {
+  rounds = rounds.filter(function (o) { return o && o.q && o.q.length; });
+  if (rounds.length < 2) return null;
+  var ahead = rounds[0].q.filter(function (x) { return qEnd(x.q) >= today; });
+  var cols = ahead.filter(function (x) { return x.q.slice(4) === "Q4"; }).map(function (x) { return x.q; }).slice(0, 4);
+  if (!cols.length && ahead.length) cols = [ahead[ahead.length - 1].q];
+  if (!cols.length) return null;
+  return { cols: cols, rows: rounds.map(function (o, k) { return { name: o.name, latest: !k, vals: cols.map(function (c) { var f = o.q.filter(function (x) { return x.q === c; })[0]; return f ? f.v : null; }) }; }) };
+}
+function qShort(q) { return "Q" + q.slice(5) + " " + String.fromCharCode(8217) + q.slice(2, 4); }
+// the rounds behind each chart's tables
+function sfcRounds(F) {
+  return (F && F.mba ? [F.mba].concat(F.mbaOld || []) : []).map(function (o) { return { name: fcV(o.vintage), q: o.q.filter(function (x) { return x.t != null; }).map(function (x) { return { q: x.q, v: Math.round((x.v - x.t) * 100) }; }) }; });
+}
+function tfcMbaRounds(F) {
+  return (F && F.mba ? [F.mba].concat(F.mbaOld || []) : []).map(function (o) { return { name: fcV(o.vintage), q: o.q.filter(function (x) { return x.t != null; }).map(function (x) { return { q: x.q, v: x.t }; }) }; });
+}
+function tfcSpfRounds(F) {
+  return ((F && F.spf) || []).slice().reverse().map(function (o) { return { name: fcV(o.vintage), q: o.q }; });
+}
+function revHtml(title, R, col, fmt) {
+  if (!R) return "";
+  return '<div class="fcrev" style="--rc:' + col + '"><div class="fcrevT">' + title + '</div><table><tr><th></th>' + R.cols.map(function (c) { return "<th>" + qShort(c) + "</th>"; }).join("") + "</tr>" +
+    R.rows.map(function (r) { return "<tr" + (r.latest ? ' class="new"' : "") + "><td>" + r.name + "</td>" + r.vals.map(function (v) { return "<td>" + (v == null ? "–" : fmt(v)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table></div>";
 }
 function renderSpreadFc() {
   var M = sfcModel(), sec = el("sfcSec");
@@ -2857,16 +2891,12 @@ function renderSpreadFc() {
   M.act.forEach(function (p, k) { dl += (k ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1); });
   s += '<path d="' + dl + '" fill="none" stroke="' + SFC_HEX + '" stroke-width="2" stroke-linejoin="round"/>';
   s += '<circle cx="' + tx + '" cy="' + Y(M.last[1]) + '" r="4" fill="' + SFC_HEX + '" stroke="#1C1C1E" stroke-width="1.5"/>';
-  var oldLabs = [];
+  // earlier rounds: faint and unlabeled (the table under the chart compares them)
   M.old.forEach(function (o, k) {
     var op = k ? 0.3 : 0.5, d = "";
     o.q.forEach(function (x, j) { d += (j ? "L" : "M") + X(qMid(x.q)).toFixed(1) + " " + Y(x.v).toFixed(1); });
     s += '<path d="' + d + '" fill="none" stroke="' + FC_GOLD + '" stroke-opacity="' + op + '" stroke-width="1.6" stroke-dasharray="4 4" stroke-linejoin="round"/>';
     o.q.forEach(function (x) { s += '<circle cx="' + X(qMid(x.q)).toFixed(1) + '" cy="' + Y(x.v).toFixed(1) + '" r="2" fill="' + FC_GOLD + '" fill-opacity="' + op + '"/>'; });
-    var e = o.q[o.q.length - 1], ly = Y(e.v) + 14;
-    oldLabs.forEach(function (y0) { if (Math.abs(ly - y0) < 12) ly = y0 + 12; });
-    oldLabs.push(ly);
-    s += '<text x="' + X(qMid(e.q)).toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="' + FC_GOLD + '" fill-opacity="' + (op + 0.2) + '" font-size="10" font-weight="600" text-anchor="end" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">MBA ' + o.vintage.slice(0, 3) + "</text>";
   });
   if (M.mba.length) {
     var dm = "M" + tx.toFixed(1) + " " + Y(M.last[1]).toFixed(1);
@@ -2874,7 +2904,8 @@ function renderSpreadFc() {
     s += '<path d="' + dm + '" fill="none" stroke="' + FC_GOLD + '" stroke-width="2.4" stroke-dasharray="6 4" stroke-linejoin="round"/>';
     M.mba.forEach(function (x) { s += '<circle cx="' + X(qMid(x.q)).toFixed(1) + '" cy="' + Y(x.v).toFixed(1) + '" r="3" fill="' + FC_GOLD + '"/>'; });
     var lm = M.mba[M.mba.length - 1], mtop = Math.max.apply(null, M.mba.map(function (x) { return x.v; }));
-    s += '<text x="' + X(qMid(lm.q)).toFixed(1) + '" y="' + (Y(mtop) - 10).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="10.5" font-weight="700" text-anchor="end" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">MBA ' + (M.F.mba ? M.F.mba.vintage.slice(0, 3) + " " : "") + lm.v + " bps</text>";
+    var lx = X(qMid(lm.q)).toFixed(1);
+    s += '<text x="' + lx + '" y="' + (Y(mtop) - 22).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="10.5" font-weight="700" text-anchor="end" stroke="#1C1C1E" stroke-width="3" paint-order="stroke"><tspan x="' + lx + '">MBA ' + (M.F.mba ? fcV(M.F.mba.vintage) : "") + ':</tspan><tspan x="' + lx + '" dy="12">' + lm.v + " bps by " + qShort(lm.q) + "</tspan></text>";
   }
   sv.innerHTML = s + "</g>";
   var lm2 = M.mba.length ? M.mba[M.mba.length - 1] : null;
@@ -2883,10 +2914,7 @@ function renderSpreadFc() {
   el("sfcLeg").innerHTML = '<span><i style="background:' + SFC_HEX + '"></i>Freddie Mac 30-yr minus 10Y</span>' +
     (M.F.mba ? '<span><i class="dash"></i>MBA implied (' + M.F.mba.vintage + ")</span>" : "") +
     (M.old.length ? '<span><i class="dash" style="opacity:0.45"></i>Earlier: ' + M.old.map(function (o) { return o.vintage.slice(0, 3); }).join(", ") + "</span>" : "");
-  var keyS = [];
-  if (lm2) keyS.push({ c: FC_GOLD, op: 1, t: "MBA " + fcV(M.F.mba.vintage) + " (latest): " + lm2.v + " bps by " + tfcQ(lm2.q) });
-  M.old.forEach(function (o, k) { var e = o.q[o.q.length - 1]; keyS.push({ c: FC_GOLD, op: k ? 0.35 : 0.55, t: "MBA " + fcV(o.vintage) + ": " + e.v + " bps by " + tfcQ(e.q) }); });
-  el("sfcKey").innerHTML = fcKey(keyS);
+  el("sfcKey").innerHTML = revHtml("How MBA’s call has moved (implied spread, bps; newest first)", revTable(sfcRounds(M.F), M.last[0]), FC_GOLD, function (v) { return String(v); });
   var lk = el("sfcLink");
   var all = M.F.mba ? [M.F.mba].concat(M.F.mbaOld || []) : [];
   if (all.length) {
@@ -2894,7 +2922,7 @@ function renderSpreadFc() {
     lk.innerHTML = "MBA forecast PDFs: " + all.map(function (o) { return '<span data-st="' + o.st + '">' + o.vintage + "</span>"; }).join(" · ");
   } else lk.style.display = "none";
   el("sfcNote").textContent = "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Orange: Freddie Mac's weekly 30-year fixed rate (FRED MORTGAGE30US) minus the average 10-year Treasury close of the 7 days ending that day, in bps. It runs at a different level than the Optimal Blue spread above. " +
-    (M.F.mba ? "Gold: MBA's Mortgage Finance Forecast (" + M.F.mba.vintage + (M.F.mba.asOf ? ", dated " + M.F.mba.asOf : "") + "): its 30-year rate forecast minus its 10-year Treasury forecast, quarterly averages plotted mid-quarter and joined to the latest week. Fainter gold: the two forecasts before it, each from the quarter it came out in; tap a month under the chart to open that PDF. MBA rounds both to 0.1%, so each quarter is good to about 10 bps. Updated automatically when MBA posts a new month." : "MBA's forecast hasn't loaded yet; it's read from MBA's monthly PDF.");
+    (M.F.mba ? "Gold: MBA's Mortgage Finance Forecast (" + M.F.mba.vintage + (M.F.mba.asOf ? ", dated " + M.F.mba.asOf : "") + "): its 30-year rate forecast minus its 10-year Treasury forecast, quarterly averages plotted mid-quarter and joined to the latest week. Fainter gold: the two forecasts before it, each from the quarter it came out in; the table compares them. Tap a month under the chart to open that PDF. MBA rounds both to 0.1%, so each quarter is good to about 10 bps. Updated automatically when MBA posts a new month." : "MBA's forecast hasn't loaded yet; it's read from MBA's monthly PDF.");
 }
 window.setSpreadFc = function (fc) { D.sfc = fc; renderSpreadFc(); renderTenFc(); };
 fcZoomable("sfcTouch", "sfcChart", sfcModel, function (v) { SFV = v; }, renderSpreadFc);
@@ -2975,28 +3003,25 @@ function renderTenFc() {
     return o;
   }
   var labs = "";
-  M.mbaOld.forEach(function (o, k) { var op = k ? 0.3 : 0.5; s += line(o.q, FC_GOLD, op, 1.4, "4 4"); var e = o.q[o.q.length - 1]; labs += tag(X(qMid(e.q)), Y(e.v), "MBA " + o.tag, FC_GOLD, op + 0.25, false); });
-  M.spfOld.forEach(function (o, k) { var op = k ? 0.3 : 0.5; s += line(o.q, SPF_HEX, op, 1.4, "2 3"); var e = o.q[o.q.length - 1]; labs += tag(X(qMid(e.q)), Y(e.v), "Fcst " + fcV(o.vintage), SPF_HEX, op + 0.25, false); });
-  if (M.mba.length) { s += line(M.mba, FC_GOLD, 1, 2.2, "6 4", M.mbaJoin ? [tx, ty] : null); var em = M.mba[M.mba.length - 1]; labs = tag(X(qMid(em.q)), Y(em.v), "MBA " + (M.F.mba ? M.F.mba.vintage.slice(0, 3) + " " : "") + em.v.toFixed(1) + "%", FC_GOLD, 1, true) + labs; }
-  if (M.spfNow.length) { s += line(M.spfNow, SPF_HEX, 1, 2.2, "2 3", M.spfJoin ? [tx, ty] : null); var es = M.spfNow[M.spfNow.length - 1]; labs = tag(X(qMid(es.q)), Y(es.v), "Fcst " + fcV(M.spfNew.vintage) + " " + es.v.toFixed(2) + "%", SPF_HEX, 1, true) + labs; }
+  // earlier rounds: faint and unlabeled (the tables under the chart compare them)
+  M.mbaOld.forEach(function (o, k) { s += line(o.q, FC_GOLD, k ? 0.3 : 0.5, 1.4, "4 4"); });
+  M.spfOld.forEach(function (o, k) { s += line(o.q, SPF_HEX, k ? 0.3 : 0.5, 1.4, "2 3"); });
+  if (M.mba.length) { s += line(M.mba, FC_GOLD, 1, 2.2, "6 4", M.mbaJoin ? [tx, ty] : null); var em = M.mba[M.mba.length - 1]; labs = tag(X(qMid(em.q)), Y(em.v), "MBA " + (M.F.mba ? fcV(M.F.mba.vintage) + ": " : "") + em.v.toFixed(1) + "%", FC_GOLD, 1, true) + labs; }
+  if (M.spfNow.length) { s += line(M.spfNow, SPF_HEX, 1, 2.2, "2 3", M.spfJoin ? [tx, ty] : null); var es = M.spfNow[M.spfNow.length - 1]; labs = tag(X(qMid(es.q)), Y(es.v), "Forecasters " + fcV(M.spfNew.vintage) + ": " + es.v.toFixed(2) + "%", SPF_HEX, 1, true) + labs; }
   s += '<circle cx="' + tx + '" cy="' + ty + '" r="4" fill="#64A8FF" stroke="#1C1C1E" stroke-width="1.5"/>';
   sv.innerHTML = s + labs + "</g>";
   var em2 = M.mba.length ? M.mba[M.mba.length - 1] : null, es2 = M.spfNow.length ? M.spfNow[M.spfNow.length - 1] : null;
   el("tfcSub").innerHTML = "10-year Treasury " + '<b style="color:#fff">' + M.last[1].toFixed(2) + "%</b> (" + fmtDate(M.last[0]) + ")" +
     (em2 ? ' · <span style="color:' + FC_GOLD + '">MBA ' + em2.v.toFixed(1) + "% by " + tfcQ(em2.q) + "</span>" : "") + (es2 ? ' · <span style="color:' + SPF_HEX + '">forecasters ' + es2.v.toFixed(2) + "% by " + tfcQ(es2.q) + (M.spfJoin ? "" : " (" + ["Feb", "May", "Aug", "Nov"][+M.spfNew.q[0].q.slice(5) - 1] + " survey)") + "</span>" : "");
-  var keyT = [];
-  if (em2) keyT.push({ c: FC_GOLD, op: 1, t: "MBA " + fcV(M.F.mba.vintage) + " (latest): " + em2.v.toFixed(1) + "% by " + tfcQ(em2.q) });
-  M.mbaOld.forEach(function (o, k) { var e = o.q[o.q.length - 1]; keyT.push({ c: FC_GOLD, op: k ? 0.35 : 0.55, t: "MBA " + fcV(o.name) + ": " + e.v.toFixed(1) + "% by " + tfcQ(e.q) }); });
-  if (es2) keyT.push({ c: SPF_HEX, op: 1, dot: true, t: "Forecasters " + fcV(M.spfNew.vintage) + " survey (latest): " + es2.v.toFixed(2) + "% by " + tfcQ(es2.q) });
-  M.spfOld.forEach(function (o, k) { var e = o.q[o.q.length - 1]; keyT.push({ c: SPF_HEX, op: k ? 0.35 : 0.55, dot: true, t: "Forecasters " + fcV(o.vintage) + " survey: " + e.v.toFixed(2) + "% by " + tfcQ(e.q) }); });
-  el("tfcKey").innerHTML = fcKey(keyT);
+  el("tfcKey").innerHTML = revHtml("How MBA’s call has moved (10-year, %; newest first)", revTable(tfcMbaRounds(M.F), M.last[0]), FC_GOLD, function (v) { return v.toFixed(1) + "%"; }) +
+    revHtml("How forecasters’ call has moved (10-year, %; newest survey first)", revTable(tfcSpfRounds(M.F), M.last[0]), SPF_HEX, function (v) { return v.toFixed(2) + "%"; });
   el("tfcLeg").innerHTML = '<span><i style="background:#64A8FF"></i>10-year Treasury</span>' +
     (M.F.mba ? '<span><i class="dash"></i>MBA (' + M.F.mba.vintage + ")</span>" : "") +
     (M.spfNew ? '<span><i class="dash" style="border-top-color:' + SPF_HEX + ';border-top-style:dotted"></i>Forecasters (' + M.spfNew.vintage + " survey)</span>" : "") +
     (M.mbaOld.length || M.spfOld.length ? '<span><i class="dash" style="opacity:0.45"></i>Earlier rounds, fainter</span>' : "");
   el("tfcNote").textContent = "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Blue: the 10-year Treasury yield (FRED DGS10), monthly averages joined to the latest close. Gold: MBA's Mortgage Finance Forecast for the 10-year, quarterly averages plotted mid-quarter, rounded to 0.1%" +
     (M.mbaOld.length ? "; fainter gold: the forecasts before it (" + M.mbaOld.map(function (o) { return o.name; }).join(", ") + ")" : "") + ". Purple: the median forecast of the Philadelphia Fed's Survey of Professional Forecasters (about 35 forecasters, quarterly), for the survey quarter and the four after" +
-    (M.spfOld.length ? "; fainter purple: the three surveys before it (" + M.spfOld.map(function (o) { return o.vintage; }).join(", ") + ")" : "") + ". A forecast made in the last six weeks is joined to today's yield; an older one starts at its own first quarter, so it doesn't draw a jump at today. Tags name each round." + (M.F.spfError && !M.spfNew ? " The forecasters' survey didn't load: " + M.F.spfError + "." : "");
+    (M.spfOld.length ? "; fainter purple: the three surveys before it (" + M.spfOld.map(function (o) { return o.vintage; }).join(", ") + ")" : "") + ". A forecast made in the last six weeks is joined to today's yield; an older one starts at its own first quarter, so it doesn't draw a jump at today. Only the newest MBA round and the newest survey are tagged; the tables compare the rounds." + (M.F.spfError && !M.spfNew ? " The forecasters' survey didn't load: " + M.F.spfError + "." : "");
 }
 fcZoomable("tfcTouch", "tfcChart", tfcModel, function (v) { TFV = v; }, renderTenFc);
 var mbaWanted = false;
