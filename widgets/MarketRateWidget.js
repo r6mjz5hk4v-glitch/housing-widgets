@@ -1818,7 +1818,7 @@ window.printPdf = function (jsPDF, fonts) {
     titles(top, "30-Year Fixed Mortgage Rate: Actual, MBA Forecast and Consumer Expectations",
       "Freddie Mac weekly rate, % · MBA quarterly forecast" + (FCM.F.mba ? " (" + FCM.F.mba.vintage + ")" : "") + " · NY Fed consumer survey medians", W / 2);
     var lo3 = Math.floor(FCM.lo * 2 - 0.6) / 2, hi3 = Math.ceil(FCM.hi * 2 + 0.6) / 2, st3 = hi3 - lo3 > 4 ? 1 : 0.5;
-    var L3 = 70, R3 = W - 150, T3 = top + 58, B3 = H - 92;
+    var L3 = 70, R3 = W - 250, T3 = top + 58, B3 = H - 92;
     var X3 = function (sd) { return L3 + (ymdT(sd) - FCM.t0) / (FCM.t1 - FCM.t0) * (R3 - L3); };
     var Y3 = function (v) { return B3 - (v - lo3) / (hi3 - lo3) * (B3 - T3); };
     doc.setLineWidth(0.5);
@@ -1857,7 +1857,11 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setDrawColor(INK[0], INK[1], INK[2]); doc.setLineWidth(1.8);
     for (var i3 = 1; i3 < FCM.F.pmms.length; i3++) doc.line(X3(FCM.F.pmms[i3 - 1][0]), Y3(FCM.F.pmms[i3 - 1][1]), X3(FCM.F.pmms[i3][0]), Y3(FCM.F.pmms[i3][1]));
     doc.setFillColor(INK[0], INK[1], INK[2]); doc.circle(tx3, Y3(FCM.last[1]), 2.8, "F");
-    font(true, 9, INK); doc.text(FCM.last[1].toFixed(2) + "%", tx3 - 5, Y3(FCM.last[1]) - 6, { align: "right" });
+    // today's value, on a white patch so the line doesn't run through it
+    var tv3 = FCM.last[1].toFixed(2) + "%";
+    font(true, 9, INK); var tw3 = doc.getTextWidth(tv3);
+    doc.setFillColor(255, 255, 255); doc.rect(tx3 - 9 - tw3, Y3(FCM.last[1]) + 6, tw3 + 4, 11, "F");
+    doc.text(tv3, tx3 - 7, Y3(FCM.last[1]) + 15, { align: "right" });
     // earlier MBA forecasts, lighter
     FCM.old.forEach(function (o, k) {
       var c = k ? [232, 214, 165] : [218, 190, 120];
@@ -1865,8 +1869,6 @@ window.printPdf = function (jsPDF, fonts) {
       for (var j = 1; j < o.q.length; j++) doc.line(X3(qMid(o.q[j - 1].q)), Y3(o.q[j - 1].v), X3(qMid(o.q[j].q)), Y3(o.q[j].v));
       doc.setLineDashPattern([], 0);
       o.q.forEach(function (x) { doc.setFillColor(c[0], c[1], c[2]); doc.circle(X3(qMid(x.q)), Y3(x.v), 1.6, "F"); });
-      var e = o.q[o.q.length - 1];
-      if (FCM.inW(qMid(e.q))) ends3.push({ y: Y3(e.v), t: o.vintage.slice(0, 3) + " " + e.v.toFixed(1) + "%", c: [190, 160, 90] });
     });
     // MBA
     if (FCM.mba.length) {
@@ -1875,10 +1877,28 @@ window.printPdf = function (jsPDF, fonts) {
       FCM.mba.forEach(function (x) { var qx = X3(qMid(x.q)), qy = Y3(x.v); doc.line(px3, py3, qx, qy); px3 = qx; py3 = qy; });
       doc.setLineDashPattern([], 0);
       FCM.mba.forEach(function (x) { doc.setFillColor(GOLD[0], GOLD[1], GOLD[2]); doc.circle(X3(qMid(x.q)), Y3(x.v), 2.2, "F"); });
-      if (FCM.inW(qMid(lmq.q))) ends3.push({ y: Y3(lmq.v), t: "MBA " + lmq.v.toFixed(1) + "%", c: GOLD });
+      if (FCM.inW(qMid(lmq.q))) {
+        var mtop3 = Math.max.apply(null, FCM.mba.map(function (x) { return x.v; }));
+        ends3.push({ x: X3(qMid(lmq.q)), y: Y3(mtop3) - 9, t: "MBA " + vShort(FCM.F.mba.vintage, "'") + ": " + lmq.v.toFixed(1) + "% by " + lmq.q.slice(4) + " '" + lmq.q.slice(2, 4), c: GOLD });
+      }
     }
     doc.restoreGraphicsState();
-    endLabels({ R: X3(lmq ? qMid(lmq.q) : FCM.last[0]) }, ends3, 8);
+    ends3.forEach(function (it) { font(true, 9.5, it.c); doc.text(it.t, Math.min(it.x, R3 - 2), it.y, { align: "right" }); });
+    // right: how MBA's call has moved
+    var RV = fcRev(FCM);
+    if (RV) {
+      var tl = R3 + 34, tr = W - 40, cw = Math.min(46, (tr - tl - 74) / RV.cols.length), ty = T3 + 4;
+      font(true, 10.5, INK); doc.text("How MBA's Call Has Moved", tl, ty);
+      font(false, 8, GRY); doc.text("Forecast 30-year rate for Q4, %", tl, ty + 12);
+      ty += 32;
+      RV.cols.forEach(function (c, j) { font(true, 8.5, GRY); doc.text(c.slice(4) + " '" + c.slice(2, 4), tr - (RV.cols.length - 1 - j) * cw, ty, { align: "right" }); });
+      doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.setLineWidth(0.6); doc.line(tl, ty + 5, tr, ty + 5);
+      RV.rows.forEach(function (r, k) {
+        var yy = ty + 20 + k * 17, c = r.latest ? GOLD : [190, 160, 90];
+        font(r.latest, 9.5, c); doc.text(vShort(r.vintage, "'") + (r.latest ? " (latest)" : ""), tl, yy);
+        r.vals.forEach(function (v, j) { font(r.latest, 9.5, c); doc.text(v == null ? "-" : v.toFixed(1) + "%", tr - (RV.cols.length - 1 - j) * cw, yy, { align: "right" }); });
+      });
+    }
     legend({ B: B3 }, [{ t: "Freddie Mac 30-yr (weekly)", c: INK, lw: 1.8 }].concat(FCM.F.mba ? [{ t: "MBA forecast, " + FCM.F.mba.vintage + (FCM.old.length ? " (earlier: " + FCM.old.map(function (o) { return o.vintage.slice(0, 3); }).join(", ") + ", lighter)" : ""), c: GOLD, lw: 2 }] : [])
       .concat([{ t: "Consumers expect, 1 and 3 years out (median)", c: TEAL, lw: 1.6 }]), W / 2);
     banner(pg3, "Sources: Freddie Mac Primary Mortgage Market Survey 30-year fixed rate (MORTGAGE30US) via FRED; MBA Mortgage Finance Forecast" +
@@ -2122,6 +2142,13 @@ const DETAIL_HTML = `<!DOCTYPE html>
   .schedMore { color:#64A8FF; font-size:12px; font-weight:700; text-align:center; padding:5px 0 1px; cursor:pointer; }
   #fcChart { display:block; width:100%; height:250px; }
   .fcsub { color:var(--gray); font-size:13px; margin:-4px 0 8px; line-height:1.4; font-variant-numeric:tabular-nums; }
+  .fcrev { margin:10px 0 2px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .fcrevT { color:var(--gray); font-weight:600; margin-bottom:4px; }
+  .fcrev table { border-collapse:collapse; width:100%; }
+  .fcrev th { color:var(--gray); font-weight:600; text-align:right; padding:3px 2px 3px 8px; border-bottom:1px solid var(--rule); }
+  .fcrev td { text-align:right; padding:4px 2px 4px 8px; color:rgba(255,214,10,0.6); }
+  .fcrev td:first-child, .fcrev th:first-child { text-align:left; padding-left:0; }
+  .fcrev tr.new td { color:#FFD60A; font-weight:700; }
   .fclink { color:var(--gray); font-size:13px; font-weight:600; padding:10px 0 0; }
   .fclink span { color:#64A8FF; cursor:pointer; padding:4px 0; }
   .fcleg i.dash { background:none; border-top:3px dashed #FFD60A; height:0; }
@@ -2179,6 +2206,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="fcsub" id="fcSub"></div>
     <div class="legend fcleg" id="fcLeg"></div>
     <div style="position:relative"><svg id="fcChart" xmlns="http://www.w3.org/2000/svg"></svg><div id="fcTouch" style="position:absolute;left:0;top:0;right:0;bottom:0;touch-action:pan-y"></div></div>
+    <div class="fcrev" id="fcRev" style="display:none"></div>
     <div class="fclink" id="fcLink" style="display:none"></div>
     <div class="note" id="fcNote"></div>
   </div>
@@ -2940,6 +2968,20 @@ function addYears(s, n) { return (+s.slice(0, 4) + n) + s.slice(4); }
 function qMid(q) { var y = +q.slice(0, 4), n = +q.slice(5); return y + "-" + ["02", "05", "08", "11"][n - 1] + "-15"; }
 function qEnd(q) { var y = +q.slice(0, 4), n = +q.slice(5); return y + "-" + ["03-31", "06-30", "09-30", "12-31"][n - 1]; }
 function shortMY(s) { return MONTHS[+s.slice(5, 7) - 1] + " " + s.slice(0, 4); }
+// "Nov 2026" -> "Nov ’26" (ap: the apostrophe; the PDF passes a plain one)
+function vShort(v, ap) { return v.slice(0, 3) + " " + (ap || "’") + v.slice(-2); }
+// How MBA's call has moved: each round's forecast for Q4 of each year the newest round
+// covers from this quarter on (at most 4), newest round first
+function fcRev(M) {
+  var F = M.F; if (!F || !F.mba || !F.mba.q) return null;
+  var rounds = [F.mba].concat(F.mbaOld || []);
+  if (rounds.length < 2) return null;
+  var cols = F.mba.q.filter(function (x) { return x.q.slice(4) === "Q4" && qEnd(x.q) >= M.last[0]; }).map(function (x) { return x.q; }).slice(0, 4);
+  if (!cols.length) return null;
+  return { cols: cols, rows: rounds.map(function (o, k) {
+    return { vintage: o.vintage, latest: !k, vals: cols.map(function (c) { var f = o.q.filter(function (x) { return x.q === c; })[0]; return f ? f.v : null; }) };
+  }) };
+}
 // MBA quarters still ahead: those ending after Freddie's latest week
 function fcModel() {
   var F = D.fc; if (!F || !F.pmms || !F.pmms.length) return null;
@@ -3014,17 +3056,12 @@ function renderForecast() {
   M.F.pmms.forEach(function (p, k) { dl += (k ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1); });
   s += '<path d="' + dl + '" fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round"/>';
   s += '<circle cx="' + tx + '" cy="' + Y(M.last[1]) + '" r="4" fill="#FFFFFF" stroke="#1C1C1E" stroke-width="1.5"/>';
-  // earlier MBA forecasts, fainter, labeled with their month below the line end
-  var oldLabs = [];
+  // earlier MBA forecasts, fainter and unlabeled (the table under the chart compares them)
   M.old.forEach(function (o, k) {
     var op = k ? 0.3 : 0.5, d = "";
     o.q.forEach(function (x, j) { d += (j ? "L" : "M") + X(qMid(x.q)).toFixed(1) + " " + Y(x.v).toFixed(1); });
     s += '<path d="' + d + '" fill="none" stroke="' + FC_GOLD + '" stroke-opacity="' + op + '" stroke-width="1.6" stroke-dasharray="4 4" stroke-linejoin="round"/>';
     o.q.forEach(function (x) { s += '<circle cx="' + X(qMid(x.q)).toFixed(1) + '" cy="' + Y(x.v).toFixed(1) + '" r="2" fill="' + FC_GOLD + '" fill-opacity="' + op + '"/>'; });
-    var e = o.q[o.q.length - 1], ly = Y(e.v) + 14;
-    oldLabs.forEach(function (y0) { if (Math.abs(ly - y0) < 12) ly = y0 + 12; });
-    oldLabs.push(ly);
-    s += '<text x="' + X(qMid(e.q)).toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="' + FC_GOLD + '" fill-opacity="' + (op + 0.2) + '" font-size="10" font-weight="600" text-anchor="end">' + o.vintage.slice(0, 3) + "</text>";
   });
   // MBA's forecast, joined to today's rate
   if (M.mba.length) {
@@ -3033,7 +3070,8 @@ function renderForecast() {
     s += '<path d="' + dm + '" fill="none" stroke="' + FC_GOLD + '" stroke-width="2.4" stroke-dasharray="6 4" stroke-linejoin="round"/>';
     M.mba.forEach(function (x) { s += '<circle cx="' + X(qMid(x.q)).toFixed(1) + '" cy="' + Y(x.v).toFixed(1) + '" r="3" fill="' + FC_GOLD + '"/>'; });
     var lm = M.mba[M.mba.length - 1], mtop = Math.max.apply(null, M.mba.map(function (x) { return x.v; }));
-    s += '<text x="' + X(qMid(lm.q)).toFixed(1) + '" y="' + (Y(mtop) - 10).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="10.5" font-weight="700" text-anchor="end">MBA ' + lm.v.toFixed(1) + "%</text>";
+    var lx = X(qMid(lm.q)).toFixed(1);
+    s += '<text x="' + lx + '" y="' + (Y(mtop) - 22).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="10.5" font-weight="700" text-anchor="end"><tspan x="' + lx + '">MBA ' + vShort(M.F.mba.vintage) + ':</tspan><tspan x="' + lx + '" dy="12">' + lm.v.toFixed(1) + "% by " + lm.q.slice(4) + " ’" + lm.q.slice(2, 4) + "</tspan></text>";
   }
   sv.innerHTML = s + "</g>";
   // title row, legend, note
@@ -3041,6 +3079,13 @@ function renderForecast() {
   el("fcSub").innerHTML = "Freddie Mac 30-yr " + '<b style="color:#fff">' + M.last[1].toFixed(2) + "%</b> (" + fmtDate(M.last[0]) + ")" +
     (lm2 ? " · MBA: " + lm2.v.toFixed(1) + "% by " + lm2.q.slice(4) + " " + lm2.q.slice(0, 4) : "") +
     (lastS ? " · consumers: " + lastS.pts[2][1].toFixed(1) + "% by " + shortMY(lastS.pts[2][0]) : "");
+  var R = fcRev(M), rv = el("fcRev");
+  if (R) {
+    rv.style.display = "";
+    rv.innerHTML = '<div class="fcrevT">How MBA’s call has moved (Q4 forecasts, newest first)</div><table><tr><th></th>' + R.cols.map(function (c) { return "<th>" + c.slice(4) + " ’" + c.slice(2, 4) + "</th>"; }).join("") + "</tr>" +
+      R.rows.map(function (r) { return "<tr" + (r.latest ? ' class="new"' : "") + "><td>" + vShort(r.vintage) + "</td>" + r.vals.map(function (v) { return "<td>" + (v == null ? "–" : v.toFixed(1) + "%") + "</td>"; }).join("") + "</tr>"; }).join("") +
+      "</table>";
+  } else rv.style.display = "none";
   var lk = el("fcLink");
   var all = M.F.mba ? [M.F.mba].concat(M.F.mbaOld || []) : [];
   if (all.length) {
@@ -3052,7 +3097,7 @@ function renderForecast() {
     (M.old.length ? '<span><i class="dash" style="opacity:0.45"></i>Earlier: ' + M.old.map(function (o) { return o.vintage.slice(0, 3); }).join(", ") + "</span>" : "") +
     '<span><i class="dot3"></i>Consumers expect (median)</span>';
   el("fcNote").textContent = "White: Freddie Mac's weekly 30-year fixed rate (FRED MORTGAGE30US), the rate MBA forecasts; it runs at a different level than the Optimal Blue rates above. " +
-    (M.F.mba ? "Gold: MBA's Mortgage Finance Forecast (" + M.F.mba.vintage + (M.F.mba.asOf ? ", dated " + M.F.mba.asOf : "") + "), quarterly averages, plotted mid-quarter and joined to today's rate. Fainter gold: the two forecasts before it, each from the quarter it came out in, so you can see how MBA's call has moved. The newest 3 are kept; tap a month under the chart to open that PDF. " : "MBA's forecast hasn't loaded yet; it's read from MBA's monthly PDF. ") +
+    (M.F.mba ? "Gold: MBA's Mortgage Finance Forecast (" + M.F.mba.vintage + (M.F.mba.asOf ? ", dated " + M.F.mba.asOf : "") + "), quarterly averages, plotted mid-quarter and joined to today's rate. Fainter gold: the two forecasts before it, each from the quarter it came out in; the table compares them. The newest 3 are kept; tap a month under the chart to open that PDF. " : "MBA's forecast hasn't loaded yet; it's read from MBA's monthly PDF. ") +
     "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Blue: NY Fed Survey of Consumer Expectations, Housing Survey (each February). Median answers for the average national 30-year rate: hollow dot = what people thought it was at the survey, then where they expected it 1 and 3 years later. The older survey is faded. Medians are whole or half numbers; the averages run much higher because of a few extreme answers.";
 }
 window.setForecast = function (fc) { D.fc = fc; renderForecast(); };

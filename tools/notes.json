@@ -39,6 +39,10 @@
  ],
  "MarketRateWidget.js": [
   {
+   "d": "2026-11-29",
+   "t": "The forecast chart labels only MBA's newest forecast, and a small table under it (beside it in the PDF) shows how MBA's call moved from round to round, so the labels no longer pile up."
+  },
+  {
    "d": "2026-11-23",
    "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
   },

@@ -73,8 +73,12 @@
     "fred"
    ],
    "sig": "// WAC Widget for Scriptable (small widget, Stocks-style): market weighted average rate",
-   "hash": "3160a354",
+   "hash": "eb6612b",
    "notes": [
+    {
+     "d": "2026-11-29",
+     "t": "The forecast chart labels only MBA's newest forecast, and a small table under it (beside it in the PDF) shows how MBA's call moved from round to round, so the labels no longer pile up."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -82,10 +86,6 @@
     {
      "d": "2026-11-22",
      "t": "Late sources in the release schedule now have a Fix button: see the error, Retry now (asks FRED and MBA again right away and redraws), open the source's page, or copy a report for Claude."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
     }
    ]
   },
@@ -490,7 +490,7 @@
    "name": "Inflation",
    "file": "InflationWidget.js",
    "title": "Inflation",
-   "about": "Is inflation heading up or down? A scorecard of 8 signals: expectations, wages, oil, producer prices, rents, supply chains",
+   "about": "Is inflation heading up or down? A scorecard of 8 signals: food, expectations, wages, oil, goods, rents, supply chains",
    "needs": [
     "fred"
    ],
