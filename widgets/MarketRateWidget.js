@@ -1851,7 +1851,7 @@ window.printPdf = function (jsPDF, fonts) {
         else { doc.setFillColor(255, 255, 255); doc.circle(X3(p[0]), Y3(p[1]), 2.6, "FD"); }
       });
       var e = r.pts[2];
-      if (FCM.inW(e[0])) { font(true, 8.5, c); doc.text(r.label + " survey: " + e[1].toFixed(1) + "%", X3(e[0]) - 5, Y3(e[1]) + 12, { align: "right" }); }
+      if (r.latest && FCM.inW(e[0])) { font(true, 9.5, c); doc.text("Consumers " + vShort(r.label, "'") + ": " + e[1].toFixed(1) + "% by " + myShort(e[0], "'"), X3(e[0]) - 5, Y3(e[1]) + 13, { align: "right" }); }
     });
     // Freddie Mac
     doc.setDrawColor(INK[0], INK[1], INK[2]); doc.setLineWidth(1.8);
@@ -1885,9 +1885,9 @@ window.printPdf = function (jsPDF, fonts) {
     doc.restoreGraphicsState();
     ends3.forEach(function (it) { font(true, 9.5, it.c); doc.text(it.t, Math.min(it.x, R3 - 2), it.y, { align: "right" }); });
     // right: how MBA's call has moved
-    var RV = fcRev(FCM);
+    var RV = fcRev(FCM), tl = R3 + 34, tr = W - 40, ty = T3 + 4;
     if (RV) {
-      var tl = R3 + 34, tr = W - 40, cw = Math.min(46, (tr - tl - 74) / RV.cols.length), ty = T3 + 4;
+      var cw = Math.min(46, (tr - tl - 74) / RV.cols.length);
       font(true, 10.5, INK); doc.text("How MBA's Call Has Moved", tl, ty);
       font(false, 8, GRY); doc.text("Forecast 30-year rate for Q4, %", tl, ty + 12);
       ty += 32;
@@ -1897,6 +1897,22 @@ window.printPdf = function (jsPDF, fonts) {
         var yy = ty + 20 + k * 17, c = r.latest ? GOLD : [190, 160, 90];
         font(r.latest, 9.5, c); doc.text(vShort(r.vintage, "'") + (r.latest ? " (latest)" : ""), tl, yy);
         r.vals.forEach(function (v, j) { font(r.latest, 9.5, c); doc.text(v == null ? "-" : v.toFixed(1) + "%", tr - (RV.cols.length - 1 - j) * cw, yy, { align: "right" }); });
+      });
+      ty += 20 + RV.rows.length * 17 + 22;
+    }
+    // right, below: how consumers' expectations moved
+    var SR3 = sceRev(FCM);
+    if (SR3) {
+      var cw2 = 46, hd2 = ["At survey", "1 yr out", "3 yrs out"];
+      font(true, 10.5, INK); doc.text("How Consumer Expectations Moved", tl, ty);
+      font(false, 8, GRY); doc.text("NY Fed survey medians, 30-year rate, %", tl, ty + 12);
+      ty += 32;
+      hd2.forEach(function (h, j) { font(true, 8.5, GRY); doc.text(h, tr - (2 - j) * cw2, ty, { align: "right" }); });
+      doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.setLineWidth(0.6); doc.line(tl, ty + 5, tr, ty + 5);
+      SR3.forEach(function (r, k) {
+        var yy = ty + 20 + k * 17, c = r.latest ? TEAL : [120, 170, 200];
+        font(r.latest, 9.5, c); doc.text(vShort(r.label, "'"), tl, yy);
+        r.vals.forEach(function (v, j) { font(r.latest, 9.5, c); doc.text(v.toFixed(1) + "%", tr - (2 - j) * cw2, yy, { align: "right" }); });
       });
     }
     legend({ B: B3 }, [{ t: "Freddie Mac 30-yr (weekly)", c: INK, lw: 1.8 }].concat(FCM.F.mba ? [{ t: "MBA forecast, " + FCM.F.mba.vintage + (FCM.old.length ? " (earlier: " + FCM.old.map(function (o) { return o.vintage.slice(0, 3); }).join(", ") + ", lighter)" : ""), c: GOLD, lw: 2 }] : [])
@@ -2149,6 +2165,8 @@ const DETAIL_HTML = `<!DOCTYPE html>
   .fcrev td { text-align:right; padding:4px 2px 4px 8px; color:rgba(255,214,10,0.6); }
   .fcrev td:first-child, .fcrev th:first-child { text-align:left; padding-left:0; }
   .fcrev tr.new td { color:#FFD60A; font-weight:700; }
+  .fcrev.sce td { color:rgba(100,210,255,0.6); }
+  .fcrev.sce tr.new td { color:#64D2FF; }
   .fclink { color:var(--gray); font-size:13px; font-weight:600; padding:10px 0 0; }
   .fclink span { color:#64A8FF; cursor:pointer; padding:4px 0; }
   .fcleg i.dash { background:none; border-top:3px dashed #FFD60A; height:0; }
@@ -2207,6 +2225,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="legend fcleg" id="fcLeg"></div>
     <div style="position:relative"><svg id="fcChart" xmlns="http://www.w3.org/2000/svg"></svg><div id="fcTouch" style="position:absolute;left:0;top:0;right:0;bottom:0;touch-action:pan-y"></div></div>
     <div class="fcrev" id="fcRev" style="display:none"></div>
+    <div class="fcrev sce" id="fcSce" style="display:none"></div>
     <div class="fclink" id="fcLink" style="display:none"></div>
     <div class="note" id="fcNote"></div>
   </div>
@@ -2972,6 +2991,13 @@ function shortMY(s) { return MONTHS[+s.slice(5, 7) - 1] + " " + s.slice(0, 4); }
 function vShort(v, ap) { return v.slice(0, 3) + " " + (ap || "’") + v.slice(-2); }
 // How MBA's call has moved: each round's forecast for Q4 of each year the newest round
 // covers from this quarter on (at most 4), newest round first
+// What consumers expect, survey by survey, newest first: [thought it was, 1 yr out, 3 yrs out]
+function sceRev(M) {
+  if (!M.sce || M.sce.length < 2) return null;
+  return M.sce.slice().reverse().map(function (r) { return { label: r.label, latest: r.latest, vals: r.pts.map(function (p) { return p[1]; }) }; });
+}
+// "2029-02-15" -> "Feb ’29"
+function myShort(sd, ap) { return MONTHS[+sd.slice(5, 7) - 1].slice(0, 3) + " " + (ap || "’") + sd.slice(2, 4); }
 function fcRev(M) {
   var F = M.F; if (!F || !F.mba || !F.mba.q) return null;
   var rounds = [F.mba].concat(F.mbaOld || []);
@@ -3049,7 +3075,10 @@ function renderForecast() {
       s += '<circle cx="' + X(p[0]).toFixed(1) + '" cy="' + Y(p[1]).toFixed(1) + '" r="3.6" fill="' + (k ? FC_TEAL : "#1C1C1E") + '" fill-opacity="' + (k ? op : 1) + '" stroke="' + FC_TEAL + '" stroke-opacity="' + op + '" stroke-width="1.6"/>';
     });
     var e = r.pts[2];
-    s += '<text x="' + (X(e[0]) - 6).toFixed(1) + '" y="' + (Y(e[1]) + 15).toFixed(1) + '" fill="' + FC_TEAL + '" fill-opacity="' + op + '" font-size="10.5" font-weight="600" text-anchor="end">' + r.label + " survey: " + e[1].toFixed(1) + "%</text>";
+    if (r.latest) {
+      var ex = (X(e[0]) - 6).toFixed(1);
+      s += '<text x="' + ex + '" y="' + (Y(e[1]) + 15).toFixed(1) + '" fill="' + FC_TEAL + '" font-size="10.5" font-weight="700" text-anchor="end"><tspan x="' + ex + '">Consumers ' + vShort(r.label) + ':</tspan><tspan x="' + ex + '" dy="12">' + e[1].toFixed(1) + "% by " + myShort(e[0]) + "</tspan></text>";
+    }
   });
   // Freddie Mac's weekly rate
   var dl = "";
@@ -3086,6 +3115,13 @@ function renderForecast() {
       R.rows.map(function (r) { return "<tr" + (r.latest ? ' class="new"' : "") + "><td>" + vShort(r.vintage) + "</td>" + r.vals.map(function (v) { return "<td>" + (v == null ? "–" : v.toFixed(1) + "%") + "</td>"; }).join("") + "</tr>"; }).join("") +
       "</table>";
   } else rv.style.display = "none";
+  var SR = sceRev(M), sv2 = el("fcSce");
+  if (SR) {
+    sv2.style.display = "";
+    sv2.innerHTML = '<div class="fcrevT">How consumers’ expectations moved (NY Fed medians, newest first)</div><table><tr><th></th><th>At survey</th><th>1 yr out</th><th>3 yrs out</th></tr>' +
+      SR.map(function (r) { return "<tr" + (r.latest ? ' class="new"' : "") + "><td>" + vShort(r.label) + "</td>" + r.vals.map(function (v) { return "<td>" + v.toFixed(1) + "%</td>"; }).join("") + "</tr>"; }).join("") +
+      "</table>";
+  } else sv2.style.display = "none";
   var lk = el("fcLink");
   var all = M.F.mba ? [M.F.mba].concat(M.F.mbaOld || []) : [];
   if (all.length) {
@@ -3098,7 +3134,7 @@ function renderForecast() {
     '<span><i class="dot3"></i>Consumers expect (median)</span>';
   el("fcNote").textContent = "White: Freddie Mac's weekly 30-year fixed rate (FRED MORTGAGE30US), the rate MBA forecasts; it runs at a different level than the Optimal Blue rates above. " +
     (M.F.mba ? "Gold: MBA's Mortgage Finance Forecast (" + M.F.mba.vintage + (M.F.mba.asOf ? ", dated " + M.F.mba.asOf : "") + "), quarterly averages, plotted mid-quarter and joined to today's rate. Fainter gold: the two forecasts before it, each from the quarter it came out in; the table compares them. The newest 3 are kept; tap a month under the chart to open that PDF. " : "MBA's forecast hasn't loaded yet; it's read from MBA's monthly PDF. ") +
-    "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Blue: NY Fed Survey of Consumer Expectations, Housing Survey (each February). Median answers for the average national 30-year rate: hollow dot = what people thought it was at the survey, then where they expected it 1 and 3 years later. The older survey is faded. Medians are whole or half numbers; the averages run much higher because of a few extreme answers.";
+    "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Blue: NY Fed Survey of Consumer Expectations, Housing Survey (each February). Median answers for the average national 30-year rate: hollow dot = what people thought it was at the survey, then where they expected it 1 and 3 years later. The older survey is faded; the second table compares them. Medians are whole or half numbers; the averages run much higher because of a few extreme answers.";
 }
 window.setForecast = function (fc) { D.fc = fc; renderForecast(); };
 fcZoomable("fcTouch", "fcChart", fcModel, function (v) { FCV = v; }, renderForecast);

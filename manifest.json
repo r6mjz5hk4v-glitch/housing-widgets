@@ -73,8 +73,12 @@
     "fred"
    ],
    "sig": "// WAC Widget for Scriptable (small widget, Stocks-style): market weighted average rate",
-   "hash": "eb6612b",
+   "hash": "d23203cd",
    "notes": [
+    {
+     "d": "2026-11-29",
+     "t": "Consumer expectations get the same treatment: only the newest NY Fed survey is labeled on the forecast chart, and a second table shows how expectations moved from survey to survey."
+    },
     {
      "d": "2026-11-29",
      "t": "The forecast chart labels only MBA's newest forecast, and a small table under it (beside it in the PDF) shows how MBA's call moved from round to round, so the labels no longer pile up."
@@ -82,10 +86,6 @@
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "Late sources in the release schedule now have a Fix button: see the error, Retry now (asks FRED and MBA again right away and redraws), open the source's page, or copy a report for Claude."
     }
    ]
   },
