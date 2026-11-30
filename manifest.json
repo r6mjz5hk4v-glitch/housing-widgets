@@ -470,8 +470,12 @@
     "fred"
    ],
    "sig": "// Unemployment Rate Widget for Scriptable (small widget)",
-   "hash": "b7bb2a04",
+   "hash": "5a476db1",
    "notes": [
+    {
+     "d": "2026-11-29",
+     "t": "New Churn and pay section: JOLTS hires, quits, layoffs and openings over the typical raise, plus raises for job switchers vs stayers with the gap shaded. The PDF gets a matching slide, and the release schedule adds the Atlanta Fed wage tracker."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -479,10 +483,6 @@
     {
      "d": "2026-11-22",
      "t": "Late sources in the release schedule now have a Fix button: see the error, Retry now (every source again right away, skipping FRED's saved copy), open the source's page, or copy a report for Claude."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
     }
    ]
   },
@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "c6c3906e",
+   "hash": "e4039174",
    "notes": [
+    {
+     "d": "2026-11-29",
+     "t": "The Wages card adds a small quits-rate chart under the pay lines, since quits tend to turn before pay does."
+    },
     {
      "d": "2026-11-29",
      "t": "The Goods card's import line now leaves out food and fuel, so oil swings no longer move it, and the card explains how to read store prices against border prices."
@@ -504,10 +508,6 @@
     {
      "d": "2026-11-28",
      "t": "The tiles are now all drivers: CPI's tile is now Food (with groceries), and PPI's is now Goods (core goods prices, with import prices before tariffs). The verdict, signal cards, charts, schedule and PDF follow the new mix."
-    },
-    {
-     "d": "2026-11-28",
-     "t": "Easier-to-read widget bottom: two full-width lines, bigger. Inflation past year → next, then the Fed's next meeting with its likeliest outcome spelled out (\"72% hold\", or \"Fed Dec 9, cut ¼ … 60% cut\"). Fixes the cut-off \"99%\"."
     }
    ]
   },

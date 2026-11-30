@@ -1497,6 +1497,18 @@ const JOBS_HTML = `<!DOCTYPE html>
   <svg class="chart" id="cW" style="height:320px"></svg>
   <div class="ds">Each point is a month (3-month average) of the NY Fed Survey of Consumer Expectations: across, the chance of losing your job in the next 12 months; up, the chance of finding another within 3 months if you did. Arrowheads each January point forward in time. The <span style="color:#AEAEB2;font-weight:600">dashed lines</span> split the corners at each question&#39;s average since 2013: <span style="color:#30D158;font-weight:600">Secure</span>, <span style="color:#FFD60A;font-weight:600">Churning</span>, <span style="color:#64A8FF;font-weight:600">Stuck</span>, <span style="color:#FF453A;font-weight:600">Cornered</span>. Line colors mark eras (see the chips).</div></div>
 
+<div class="grp" id="chGrp">Churn and pay</div>
+<div class="sec" id="chSec"><div class="st"><span class="dot" style="background:#64D2FF"></span><b>Job churn</b><span style="color:#98989F;font-size:12.5px">JOLTS, % of jobs</span><span class="val" id="v10" style="color:#64D2FF"></span></div>
+  <div class="wrap"><svg class="chart" id="c10" style="height:200px"></svg><div class="touch" id="t10"></div></div>
+  <div class="ds" id="k10" style="font-size:12px;font-weight:600"></div>
+  <div class="st" style="margin-top:10px"><span class="dot" style="background:#FFD60A"></span><b>Pay growth</b><span style="color:#98989F;font-size:12.5px">typical raise</span><span class="val" id="v11" style="color:#FFD60A"></span></div>
+  <div class="wrap"><svg class="chart" id="c11" style="height:120px"></svg><div class="touch" id="t11"></div></div>
+  <div class="ds">Top, BLS Job Openings and Labor Turnover Survey (monthly, about six weeks behind), each as a share of all jobs: <span style="color:#BF5AF2;font-weight:600">hires</span>, <span style="color:#64D2FF;font-weight:600">quits</span> (people leaving by choice, usually for another job), <span style="color:#FF453A;font-weight:600">layoffs and discharges</span>, and <span style="color:#AEAEB2;font-weight:600">openings</span> (dotted: a posting costs little, so it&#39;s the softest of the four). The scale is set without the spring-2020 shock; a spike past it gets an arrow and its value. Bottom, on its own scale: the <span style="color:#FFD60A;font-weight:600">typical worker&#39;s raise</span>, the Atlanta Fed Wage Growth Tracker (median change in the same people&#39;s hourly pay a year apart, 3-month average). Quits tend to turn before pay: when fewer people leave for better jobs, employers don&#39;t have to raise pay as fast to keep them.</div></div>
+<div class="sec" id="swSec"><div class="st"><span class="dot" style="background:#30D158"></span><b>Switchers vs stayers</b><span class="val" id="v12" style="color:#30D158"></span></div>
+  <div class="wrap"><svg class="chart" id="c12" style="height:200px"></svg><div class="touch" id="t12"></div></div>
+  <div class="ds" id="k12" style="font-size:12px;font-weight:600"></div>
+  <div class="ds">Atlanta Fed Wage Growth Tracker, 12-month averages: the typical raise for people who <span style="color:#30D158;font-weight:600">changed jobs</span> (a different employer or a different job) vs people who <span style="color:#64A8FF;font-weight:600">stayed</span>. The <span style="color:#30D158;font-weight:600">shaded gap</span> is the payoff for moving. When it shrinks along with quits, switching stops paying, so fewer people switch and pay growth cools.</div></div>
+
 <div class="hint" style="margin-top:14px">Hold any chart to read a date on all of them · pinch to zoom · double-tap to reset</div>
 
 <div class="note" id="note"></div>
@@ -1533,6 +1545,8 @@ function prep() {
   S.urFc = (D.urFc || []).map(function (r) { var pts = conv(r.pts, true); pts.forEach(function (p, i) { p.q = r.pts[i].q; }); return { s: r.s, pts: pts }; });
   S.rawLay = conv(D.raw.lay); S.rawCont = conv(D.raw.cont); S.rawHire = conv(D.raw.hire, true);
   S.kLay = conv((D.rawK || {}).lay); S.kCont = conv((D.rawK || {}).cont);
+  var CHD = D.churn || {};
+  ["hire", "quit", "lay", "open", "pay", "sw", "st"].forEach(function (k) { S["ch_" + k] = conv(CHD[k], true); });
 }
 var FIRST = 0, LAST = 0, view = { a: 0, b: 0 }, cursor = null, MIN_SPAN = 180;
 function resetView() { view.b = LAST; view.a = Math.max(FIRST, LAST - D.defaultDays); }
@@ -2277,8 +2291,74 @@ function openWorkerHow() {
     '<div class="sub2" style="margin-top:14px">The dashed lines on the chart split the corners at each question&#39;s average since 2013. Colors on the chart mark eras only.</div><div class="done" id="howDone">Done</div>';
   el("howWrap").className = "howWrap on";
 }
+// ---- Churn and pay: JOLTS rates, the typical raise, and switchers vs stayers
+var CH = [["open", "Openings", "#AEAEB2", 1.8, true], ["hire", "Hires", "#BF5AF2", 2.2], ["quit", "Quits", "#64D2FF", 2.6], ["lay", "Layoffs", "#FF453A", 2]];
+// the scale is sized without the spring-2020 shock; anything past it gets an arrow and its value
+var CH_SHOCK = ["2020-03", "2020-05"], PAYC = "#FFD60A", SWC = "#30D158", STC = "#64A8FF";
+// the latest month where every one of these series has a reading, at or before day n
+function chScaleV(p) { var m = p.d.slice(0, 7); return m >= CH_SHOCK[0] && m <= CH_SHOCK[1] ? null : p.v; }
+function chAt(keys, n) {
+  var out = {}, ok = true;
+  keys.forEach(function (k) { var p = at(S["ch_" + k], n, 80); out[k] = p; if (!p) ok = false; });
+  return ok ? out : null;
+}
+function drawChurn() {
+  var svg = el("c10"), vals = [], has = CH.some(function (c) { return (S["ch_" + c[0]] || []).length; });
+  el("chGrp").style.display = has ? "" : "none"; el("chSec").style.display = has ? "" : "none";
+  if (!has) return;
+  CH.forEach(function (c) { visible(S["ch_" + c[0]]).forEach(function (p) { var v = chScaleV(p); if (v != null) vals.push(v); }); });
+  if (!vals.length) { svg.innerHTML = ""; return; }
+  var lo = 0, hi = Math.ceil(Math.max.apply(null, vals) + 0.3);
+  var F = frame(svg, lo, hi, function (x) { return x.toFixed(0) + "%"; }), s = F.head, n = readDay(), dots = "", parts = [], mo = null;
+  CH.forEach(function (c) {
+    var arr = S["ch_" + c[0]];
+    s += c[4] ? dotsPath(F, arr, c[2], c[3]) : path(F, arr, c[2], c[3]);
+    // a spike past the scale: an arrow at the top and its value
+    var top = null; visible(arr).forEach(function (p) { if (p.v > hi && (!top || p.v > top.v)) top = p; });
+    if (top) {
+      var tx = F.X(top.n), right = tx > (F.L + F.R) / 2;
+      s += '<path d="M' + (tx - 4).toFixed(1) + "," + (F.T + 8) + "L" + tx.toFixed(1) + "," + (F.T + 1) + "L" + (tx + 4).toFixed(1) + "," + (F.T + 8) + 'Z" fill="' + c[2] + '"/>';
+      s += '<text x="' + (right ? tx - 7 : tx + 7).toFixed(1) + '" y="' + (F.T + 10) + '" fill="' + c[2] + '" font-size="9.5" font-weight="700" text-anchor="' + (right ? "end" : "start") + '" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + c[1] + " " + top.v.toFixed(1) + "%, " + fmtD(top.d, true) + "</text>";
+    }
+    var p = at(arr, n, 80);
+    if (p) { dots += dot(F, p, c[2], lo, hi); parts.push('<span style="color:' + c[2] + '">' + c[1] + " " + p.v.toFixed(1) + "%</span>"); if (!mo || p.d > mo) mo = p.d; }
+  });
+  svg.innerHTML = s + cursorLine(F) + dots;
+  var q = at(S.ch_quit, n, 80);
+  el("v10").textContent = q ? "Quits " + q.v.toFixed(1) + "%" : "";
+  el("k10").innerHTML = parts.join(" · ") + (mo ? ' <span style="color:#98989F;font-weight:400">(' + fmtD(mo, true) + ")</span>" : "");
+}
+function drawPay() {
+  var svg = el("c11"), v = visible(S.ch_pay).map(function (p) { return p.v; });
+  if (!v.length) { svg.innerHTML = ""; el("v11").textContent = ""; return; }
+  var lo = Math.max(0, Math.floor(Math.min.apply(null, v) - 0.3)), hi = Math.ceil(Math.max.apply(null, v) + 0.3);
+  var F = frame(svg, lo, hi, function (x) { return x.toFixed(0) + "%"; }), s = F.head, p = at(S.ch_pay, readDay(), 80);
+  svg.innerHTML = s + path(F, S.ch_pay, PAYC, 2.4) + cursorLine(F) + dot(F, p, PAYC);
+  el("v11").textContent = p ? p.v.toFixed(1) + "%" : "";
+}
+function drawSwitch() {
+  var svg = el("c12"), has = (S.ch_sw || []).length && (S.ch_st || []).length;
+  el("swSec").style.display = has ? "" : "none";
+  if (!has) return;
+  var v = visible(S.ch_sw).concat(visible(S.ch_st)).map(function (p) { return p.v; });
+  if (!v.length) { svg.innerHTML = ""; return; }
+  var lo = Math.max(0, Math.floor(Math.min.apply(null, v) - 0.3)), hi = Math.ceil(Math.max.apply(null, v) + 0.3);
+  var F = frame(svg, lo, hi, function (x) { return x.toFixed(0) + "%"; }), s = F.head;
+  // the gap, shaded where both have a reading
+  var stBy = {}; S.ch_st.forEach(function (p) { stBy[p.d] = p; });
+  var both = S.ch_sw.filter(function (p) { return stBy[p.d] && p.n >= view.a - 40 && p.n <= view.b + 40; });
+  if (both.length > 1) {
+    var up = both.map(function (p) { return F.X(p.n).toFixed(1) + "," + F.Y(p.v).toFixed(1); }), dn = both.slice().reverse().map(function (p) { return F.X(p.n).toFixed(1) + "," + F.Y(stBy[p.d].v).toFixed(1); });
+    s += '<polygon points="' + up.concat(dn).join(" ") + '" clip-path="url(#cp' + F.id + ')" fill="' + SWC + '" fill-opacity="0.16"/>';
+  }
+  s += path(F, S.ch_st, STC, 2.2) + path(F, S.ch_sw, SWC, 2.4);
+  var r = chAt(["sw", "st"], readDay());
+  svg.innerHTML = s + cursorLine(F) + (r ? dot(F, r.sw, SWC) + dot(F, r.st, STC) : "");
+  el("v12").textContent = r ? "Gap " + sgn(r.sw.v - r.st.v, 1) + " pts" : "";
+  el("k12").innerHTML = r ? '<span style="color:' + SWC + '">Switchers ' + r.sw.v.toFixed(1) + '%</span> · <span style="color:' + STC + '">Stayers ' + r.st.v.toFixed(1) + '%</span> <span style="color:#98989F;font-weight:400">(' + fmtD(r.sw.d, true) + ")</span>" : "";
+}
 function renderCharts() {
-  drawDrivers(); drawHire(); drawUr(); drawSahm(); drawRprob(); drawEpop(); drawBev(); drawJloss(); drawJfind(); drawWorker();
+  drawDrivers(); drawHire(); drawUr(); drawSahm(); drawRprob(); drawEpop(); drawBev(); drawJloss(); drawJfind(); drawWorker(); drawChurn(); drawPay(); drawSwitch();
   el("when").textContent = cursor != null ? "Reading " + fmtD(dstr(cursor)) : "Latest readings · hold any chart to read a date";
 }
 // ---- Release schedule: sources by next update, the first few shown, tap for all
@@ -2449,7 +2529,7 @@ function onUp(id, e) {
   if (n < 2) pinch = null;
   if (n === 0) { if (tapDown && !pinchLock && e.type !== "pointercancel" && Date.now() - tapDown.t < 450 && Math.abs(e.clientX - tapDown.x) < 30) { lastTap = null; cursor = null; resetView(); renderCharts(); } tapDown = null; if (!pinchLock) { cursor = null; renderCharts(); } pinchLock = false; }
 }
-["1", "2", "3", "4", "5", "6", "7", "8", "9"].forEach(function (k) {
+["1", "2", "3", "4", "5", "6", "7", "8", "9", "10", "11", "12"].forEach(function (k) {
   var t = el("t" + k), id = "c" + k;
   t.addEventListener("pointerdown", function (e) { onDown(id, e); });
   t.addEventListener("pointermove", function (e) { onMove(id, e); });
@@ -2541,7 +2621,8 @@ window.printPdf = function (jsPDF, fonts) {
   function clean(t) { return String(t).split("−").join("-").split("–").join("-").split("’").join("'").split("—").join("-").split("“").join('"').split("”").join('"'); }
   var hasRp = (S.rprob || []).some(function (p) { return p.n >= view.a && p.n <= view.b; });
   var hasJl = (S.jloss || []).length > 0, hasJf = (S.jfind || []).length > 0, hasExp = hasJl || hasJf, hasW = (D.worker || []).length > 12;
-  var Sm = D.summary, pages = ((D.bev || []).length > 12 ? 5 : 4) + (hasExp ? 1 : 0) + (hasW ? 1 : 0), a = view.a, b = view.b;
+  var hasCh = (S.ch_quit || []).length > 12 && (S.ch_hire || []).length > 12;
+  var Sm = D.summary, pages = ((D.bev || []).length > 12 ? 5 : 4) + (hasExp ? 1 : 0) + (hasW ? 1 : 0) + (hasCh ? 1 : 0), a = view.a, b = view.b;
   function headline(text) {
     var size = 21, lines;
     do { font(true, size, INK); lines = doc.splitTextToSize(clean(text), W - 72); size -= 1; } while (lines.length > 1 && size > 15);
@@ -2553,8 +2634,8 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setFillColor(28, 28, 30); doc.rect(0, by, W, bh, "F");
     doc.setFillColor(201, 162, 39); doc.rect(W - 176, by + 6, 2, bh - 12, "F");
     font(false, 7, [235, 235, 240]);
-    var src = "Sources: BLS via FRED (UNRATE, prime-age employment LNS12300060, JOLTS hires JTSHIR, openings JTSJOR, layoffs JTSLDR, payrolls PAYEMS, flows LNS17100000, UNEMPLOY); " +
-      "Labor Dept. via FRED (claims ICSA, CCSA); Sahm rule SAHMREALTIME; NBER recessions (gray); recession odds: NY Fed yield-curve model (GS10, TB3MS); NY Fed Survey of Consumer Expectations; Philadelphia Fed Survey of Professional Forecasters; GDELT (layoff news). " +
+    var src = "Sources: BLS via FRED (UNRATE, prime-age employment LNS12300060, JOLTS hires JTSHIR, quits JTSQUR, openings JTSJOR, layoffs JTSLDR, payrolls PAYEMS, flows LNS17100000, UNEMPLOY); " +
+      "Labor Dept. via FRED (claims ICSA, CCSA); Sahm rule SAHMREALTIME; NBER recessions (gray); recession odds: NY Fed yield-curve model (GS10, TB3MS); NY Fed Survey of Consumer Expectations; Atlanta Fed Wage Growth Tracker via FRED; Philadelphia Fed Survey of Professional Forecasters; GDELT (layoff news). " +
       "Claims are 4-week averages; dotted lines are 2019 averages; calls compare claims per 1,000 payroll jobs with 2019 (within " + D.neutralPct + "% is neutral).";
     var srcL = doc.splitTextToSize(src, W - 176 - 40 - 110);
     doc.text(srcL, 28, by + (srcL.length > 4 ? 9 : 12), { lineHeightFactor: srcL.length > 4 ? 1.02 : 1.15 });
@@ -3004,6 +3085,70 @@ window.printPdf = function (jsPDF, fonts) {
     banner(++pg);
   }
 
+  // ---- Churn and pay: JOLTS rates over the typical raise | switchers vs stayers ----
+  if (hasCh) {
+    doc.addPage([W, H], "landscape");
+    var cq = at(S.ch_quit, b, 80), q19 = S.ch_quit.filter(function (p) { return p.d.slice(0, 4) === "2019"; }), q19a = q19.length ? q19.reduce(function (t, p) { return t + p.v; }, 0) / q19.length : null;
+    var hlq = "Job Churn and Pay";
+    if (cq) {
+      // the last time quits were this low or lower
+      var since = null; S.ch_quit.forEach(function (p) { if (p.n < cq.n - 40 && p.v <= cq.v + 1e-9) since = p; });
+      var yrs = since ? (cq.n - since.n) / 365.25 : 99;
+      hlq = "Quits at " + cq.v.toFixed(1) + "%" + (yrs >= 2 ? ", Lowest Since " + (since ? fmtD(since.d, true) : "2001") : q19a != null ? " vs " + q19a.toFixed(1) + "% in 2019" : "");
+    }
+    var gNow = chAt(["sw", "st"], b), gYr = chAt(["sw", "st"], b - 365);
+    if (gNow) {
+      var g0 = gNow.sw.v - gNow.st.v, g1 = gYr ? gYr.sw.v - gYr.st.v : null;
+      hlq += g0 <= 0.05 ? "; Job Switchers No Longer Get Bigger Raises Than Stayers"
+        : "; Job Switchers' Raise Edge " + (g1 == null || Math.abs(g0 - g1) < 0.1 ? "at " + g0.toFixed(1) + " Points" : (g0 < g1 ? "Down to " : "Up to ") + g0.toFixed(1) + " Points from " + g1.toFixed(1) + " a Year Ago");
+    }
+    top = headline(hlq);
+    var PCH = { open: [150, 150, 155], hire: PC.hire, quit: [0, 130, 190], lay: PRED }, PPAY = PGOLD, PSW = PGRN, PST = PUR, CHN = { open: "Openings", hire: "Hires", quit: "Quits", lay: "Layoffs" };
+    // left: the four rates, and the typical raise below on its own scale
+    var LR = L1 + half - 56, LT = top + 50, LB2 = H - 44 - 62, LB = LT + (LB2 - LT) * 0.6;
+    chartTitle(L1, half, "Job Churn and Pay Growth", "JOLTS rates, % of jobs; below, the typical raise, % vs a year earlier", top);
+    var cv = []; ["open", "hire", "quit", "lay"].forEach(function (k) { S["ch_" + k].forEach(function (p) { var v = chScaleV(p); if (p.n >= a && p.n <= b && v != null) cv.push(v); }); });
+    var chHi = Math.ceil(Math.max.apply(null, cv.length ? cv : [5]) + 0.3);
+    var FC = frameP(L1 + 28, LR, LT, LB, 0, chHi, function (v) { return v.toFixed(0) + "%"; });
+    var labsC = [];
+    ["open", "hire", "quit", "lay"].forEach(function (k) {
+      var arr = S["ch_" + k], c = PCH[k];
+      if (k === "open" && doc.setLineDashPattern) doc.setLineDashPattern([1.5, 2], 0);
+      lineP(FC, arr, c, k === "quit" ? 2.2 : k === "open" ? 1.3 : 1.6);
+      if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+      var top2 = null; arr.forEach(function (p) { if (p.n >= a && p.n <= b && p.v > chHi && (!top2 || p.v > top2.v)) top2 = p; });
+      if (top2) { var x2 = FC.X(top2.n), rt = x2 > (FC.L + FC.R) / 2; font(true, 7.5, c); doc.text(clean(CHN[k] + " " + top2.v.toFixed(1) + "%, " + fmtD(top2.d, true) + " (off scale)"), rt ? x2 - 4 : x2 + 4, FC.T + 8, { align: rt ? "right" : "left" }); }
+      var lp = at(arr, b, 80);
+      if (lp) labsC.push({ y: FC.Y(lp.v), v: lp.v.toFixed(1) + "%", t: CHN[k], c: c });
+    });
+    endLabels(FC, labsC);
+    var pv = S.ch_pay.filter(function (p) { return p.n >= a && p.n <= b; }).map(function (p) { return p.v; });
+    if (pv.length) {
+      var FP = frameP(L1 + 28, LR, LB + 30, LB2, Math.max(0, Math.floor(Math.min.apply(null, pv) - 0.3)), Math.ceil(Math.max.apply(null, pv) + 0.3), function (v) { return v.toFixed(0) + "%"; });
+      font(true, 8.5, PPAY); doc.text("Typical raise (Atlanta Fed, 3-month average)", FP.L, FP.T - 6);
+      lineP(FP, S.ch_pay, PPAY, 2);
+      var lpp = at(S.ch_pay, b, 80); if (lpp) endLabels(FP, [{ y: FP.Y(lpp.v), v: lpp.v.toFixed(1) + "%", t: "Pay", c: PPAY }]);
+    }
+    // right: switchers vs stayers, the gap shaded
+    chartTitle(L2, half, "Raises: Job Switchers vs Stayers", "Atlanta Fed Wage Growth Tracker, 12-month averages, % vs a year earlier", top);
+    var sv = S.ch_sw.concat(S.ch_st).filter(function (p) { return p.n >= a && p.n <= b; }).map(function (p) { return p.v; });
+    if (sv.length) {
+      var FS = frameP(L2 + 28, W - 36 - 60, LT, LB2, Math.max(0, Math.floor(Math.min.apply(null, sv) - 0.3)), Math.ceil(Math.max.apply(null, sv) + 0.3), function (v) { return v.toFixed(0) + "%"; });
+      var stBy2 = {}; S.ch_st.forEach(function (p) { stBy2[p.d] = p; });
+      doc.setFillColor(214, 238, 222);
+      S.ch_sw.forEach(function (p) {
+        var q2 = stBy2[p.d]; if (!q2 || p.n < a || p.n > b) return;
+        var x0 = FS.X(p.n), wd = FS.X(p.n + 30.44) - x0 + 0.4, y1 = FS.Y(p.v), y2 = FS.Y(q2.v);
+        doc.rect(Math.max(FS.L, x0 - wd / 2), Math.min(y1, y2), Math.min(wd, FS.R - Math.max(FS.L, x0 - wd / 2)), Math.abs(y2 - y1), "F");
+      });
+      lineP(FS, S.ch_st, PST, 1.8); lineP(FS, S.ch_sw, PSW, 2.2);
+      if (gNow) endLabels(FS, [{ y: FS.Y(gNow.sw.v), v: gNow.sw.v.toFixed(1) + "%", t: "Switchers", c: PSW }, { y: FS.Y(gNow.st.v), v: gNow.st.v.toFixed(1) + "%", t: "Stayers", c: PST }]);
+    }
+    caption(L1, half, H - 44 - 30, "", INK, "", "Openings dotted: a posting costs little, so it's the softest of the four. Quits tend to turn before pay: when fewer people leave for better jobs, employers don't have to raise pay as fast. Gray columns are recessions.");
+    caption(L2, half, H - 44 - 30, gNow ? "Gap " + sgn(gNow.sw.v - gNow.st.v, 1) + " points (" + fmtD(gNow.sw.d, true) + ")" : "", PSW, "", "Shaded: the payoff for changing jobs. When it shrinks along with quits, switching stops paying and pay growth cools.");
+    banner(++pg);
+  }
+
   // ---- 5. The result: the unemployment rate, on its own ----
   doc.addPage([W, H], "landscape");
   top = headline("Unemployment Rate");
@@ -3249,6 +3394,8 @@ function jobsPayload(d, loading) {
       }
       return out;
     })(),
+    // churn and pay: JOLTS rates (% of jobs) and Atlanta Fed wage growth (%, vs a year earlier)
+    churn: { hire: mid(d.hires), quit: mid(d.quits), lay: mid(d.layoffsRate), open: mid(d.openings), pay: mid(d.payAll), sw: mid(d.paySw), st: mid(d.paySt) },
     bev: (() => { const op = new Map((d.openings || []).map((p) => [p.m, p.v])); return d.pts.filter((p) => op.has(p.m)).map((p) => ({ m: p.m, u: p.v, o: op.get(p.m) })); })(),
     press: { lay: M.press.lay.filter((p) => p.d >= from), cont: M.press.cont.filter((p) => p.d >= from), hire: M.press.hire.filter((p) => p.d >= from) },
     raw: { lay: round(M.lay, 1000), cont: round(M.cont, 100), hire: M.hire },
@@ -3426,7 +3573,7 @@ async function helpWantedIndex() {
 async function fetchUnemployment() {
   const missing = [];
   const opt = (id, start) => fred(id, start).catch(() => { missing.push(id); return []; });
-  const [u, sahm, rec, release, icsa, ccsa, payems, hires, epop, openings, gs10, tb3, ldr, ue, unemp, ldl] = await Promise.all([
+  const [u, sahm, rec, release, icsa, ccsa, payems, hires, epop, openings, gs10, tb3, ldr, ue, unemp, ldl, quits, payAll, paySw, paySt] = await Promise.all([
     fred("UNRATE", "1948-01-01"),
     fred("SAHMREALTIME", "1959-01-01").catch(() => []),
     fred("USREC", "1948-01-01").catch(() => []),
@@ -3443,6 +3590,12 @@ async function fetchUnemployment() {
     opt("LNS17100000", "2012-01-01"),
     opt("UNEMPLOY", "2012-01-01"),
     opt("JTSLDL", "2000-12-01"),
+    // churn and pay: the JOLTS quits rate, and the Atlanta Fed Wage Growth Tracker
+    // (median raise, 3-month average; job switchers and stayers, 12-month averages)
+    opt("JTSQUR", "2000-12-01"),
+    opt("FRBATLWGT3MMAUMHWGO", "2000-01-01"),
+    opt("FRBATLWGT12MMUMHWGJSW", "2000-01-01"),
+    opt("FRBATLWGT12MMUMHWGJST", "2000-01-01"),
   ]);
   if (!u.length) throw new Error("No unemployment data from FRED");
   const hwi = await helpWantedIndex();
@@ -3455,6 +3608,7 @@ async function fetchUnemployment() {
     pts: u.map(m), sahm: sahm.map(m), rec: rec.map(m), release, gs10: gs10.map(m), tb3: tb3.map(m),
     icsa: icsa.map(w), ccsa: ccsa.map(w), payems: payems.map(m), hires: hires.map(m), epop: epop.map(m), openings: openings.map(m), hwi,
     layoffsRate: ldr.map(m), layoffsLevel: ldl.map(m), ueFlow: ue.map(m), unemployed: unemp.map(m), sce, spf, news,
+    quits: quits.map(m), payAll: payAll.map(m), paySw: paySw.map(m), paySt: paySt.map(m),
     extrasMissing: missing.join(", ") || null,
   };
   try { out.sched = fixPages(await jobsSchedule(out)); } catch (e) {}
@@ -3807,8 +3961,11 @@ async function jobsSchedule(x) {
   const rows = await Promise.all([
     schedFredRow({ name: "Jobs report: unemployment, payrolls", last: schedMonName(lastOf(x.pts)), series: "UNRATE", at: [8, 30], every: "BLS, monthly" }, FRED_KEY),
     schedFredRow({ name: "Jobless claims", last: "wk of " + schedDateName(lastOf(x.icsa, "date")), series: "ICSA", at: [8, 30], every: "Labor Dept., weekly" }, FRED_KEY),
-    schedFredRow({ name: "JOLTS: hiring, openings, layoffs", last: schedMonName(lastOf(x.hires)), series: "JTSHIR", at: [10, 0], every: "BLS, monthly" }, FRED_KEY),
+    schedFredRow({ name: "JOLTS: hiring, quits, openings, layoffs", last: schedMonName(lastOf(x.hires)), series: "JTSHIR", at: [10, 0], every: "BLS, monthly" }, FRED_KEY),
   ]);
+  // the Atlanta Fed's wage tracker: no fixed calendar; it follows the jobs report by a week or two
+  const pa = lastOf(x.payAll);
+  if (pa) { const t = mAdd(pa, 2); rows.push(schedEst("Atlanta Fed wage tracker", schedMonName(pa), [t + "-08", t + "-20"], "monthly, via FRED")); }
   const g = lastOf(x.gs10);
   if (g) { const nm = mAdd(g, 2); rows.push(schedEst("Treasury yields (recession odds)", schedMonName(g), schedIso(schedNextBizFrom(nm + "-01")), "Fed H.15, monthly average")); }
   const sl = x.sce && x.sce.loss && x.sce.loss.length ? x.sce.loss[x.sce.loss.length - 1].m : null;

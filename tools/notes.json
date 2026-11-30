@@ -555,6 +555,10 @@
  ],
  "UnemploymentWidget.js": [
   {
+   "d": "2026-11-29",
+   "t": "New Churn and pay section: JOLTS hires, quits, layoffs and openings over the typical raise, plus raises for job switchers vs stayers with the gap shaded. The PDF gets a matching slide, and the release schedule adds the Atlanta Fed wage tracker."
+  },
+  {
    "d": "2026-11-23",
    "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
   },
@@ -658,6 +662,10 @@
   }
  ],
  "InflationWidget.js": [
+  {
+   "d": "2026-11-29",
+   "t": "The Wages card adds a small quits-rate chart under the pay lines, since quits tend to turn before pay does."
+  },
   {
    "d": "2026-11-29",
    "t": "The Goods card's import line now leaves out food and fuel, so oil swings no longer move it, and the card explains how to read store prices against border prices."

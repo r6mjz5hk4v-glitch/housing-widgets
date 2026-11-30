@@ -610,8 +610,9 @@ async function fredSet(ids, avg) {
   return out;
 }
 // wages: average hourly earnings (private), the Employment Cost Index for private wages (quarterly),
-// and the Atlanta Fed's Wage Growth Tracker (3-month average of median wage growth, already a growth rate)
-const getWages = () => fredSet({ ahe: "CES0500000003", eci: "ECIWAG", atl: "FRBATLWGT3MMAUMHWGO" });
+// and the Atlanta Fed's Wage Growth Tracker (3-month average of median wage growth, already a growth rate);
+// plus the JOLTS quits rate (% of jobs), which tends to turn before pay does
+const getWages = () => fredSet({ ahe: "CES0500000003", eci: "ECIWAG", atl: "FRBATLWGT3MMAUMHWGO", quits: "JTSQUR" });
 // energy: WTI crude ($/barrel), regular gasoline ($/gallon, weekly), Henry Hub natural gas ($/MMBtu)
 const getEnergy = () => fredSet({ wti: "DCOILWTICO", gas: "GASREGW", ng: "DHHNGSP" }, true);
 // food and goods prices in CPI, and import prices excluding food and fuel (measured before tariffs;
@@ -660,7 +661,7 @@ function pressSeries(s) {
   const P = { wages: s.wages, energy: s.energy, pipe: s.pipe, shelter: s.shelter, gscpi: s.gscpi, zori: s.zori }, g = (grp, k) => (P[grp] && P[grp][k]) || null;
   const Y = (x) => (x ? yoy(x) : {});
   return {
-    ahe: Y(g("wages", "ahe")), eci: Y(g("wages", "eci")), atl: g("wages", "atl") || {},
+    ahe: Y(g("wages", "ahe")), eci: Y(g("wages", "eci")), atl: g("wages", "atl") || {}, quits: g("wages", "quits") || {},
     wti: Y(g("energy", "wti")), gas: Y(g("energy", "gas")), ng: Y(g("energy", "ng")),
     food: Y(g("pipe", "food")), groc: Y(g("pipe", "groc")), goods: Y(g("pipe", "goods")), imp: Y(g("pipe", "imp")), gscpi: P.gscpi || {},
     shelter: Y(g("shelter", "shelter")), rent: Y(g("shelter", "rent")), zori: Y(P.zori),
@@ -1102,7 +1103,7 @@ async function refresh(s, inApp, say, live) {
     step("shelter", "shelter prices", getShelter),
     step("clevPath", "the market model's path", getClevPath),
     (async () => {
-      const ids = { cpi: "CPIAUCSL", pce: "PCEPI", clev: "EXPINF1YR", fomc: "PCECTPIMD", emp: "CES0500000003", eci: "ECIWAG", imp: "IREXFDFLS" };
+      const ids = { cpi: "CPIAUCSL", pce: "PCEPI", clev: "EXPINF1YR", fomc: "PCECTPIMD", emp: "CES0500000003", eci: "ECIWAG", imp: "IREXFDFLS", quits: "JTSQUR" };
       const cal = {};
       await Promise.all(Object.entries(ids).map(async ([k, id]) => { cal[k] = await releaseDates(id); }));
       s.cal = cal;
@@ -1186,6 +1187,7 @@ const FIX_SRC = {
   emp: { step: "wages", page: "https://fred.stlouisfed.org/series/CES0500000003" },
   eci: { step: "wages", page: "https://fred.stlouisfed.org/series/ECIWAG" },
   atl: { step: "wages", page: "https://www.atlantafed.org/chcs/wage-growth-tracker" },
+  quits: { step: "wages", page: "https://fred.stlouisfed.org/series/JTSQUR" },
   food: { step: "pipe", page: "https://fred.stlouisfed.org/series/CPIUFDSL" },
   goods: { step: "pipe", page: "https://fred.stlouisfed.org/series/CUSR0000SACL1E" },
   imp: { step: "pipe", page: "https://fred.stlouisfed.org/series/IREXFDFLS" },
@@ -1279,6 +1281,7 @@ function schedule(s) {
   const P = pressSeries(s), pl = (k) => latest(lastOf(P[k]));
   rows.push(exact("emp", "wages", "Wages: hourly earnings", "BLS jobs report, monthly", pl("ahe"), s.cal && s.cal.emp, 1, "7:30a"));
   rows.push(exact("eci", "wages", "Wages: Employment Cost Index", "BLS, quarterly", pl("eci"), s.cal && s.cal.eci, 3, "7:30a"));
+  rows.push(exact("quits", "wages", "Wages: quits rate (JOLTS)", "BLS, monthly", pl("quits"), s.cal && s.cal.quits, 2, "10:00a"));
   const at = pl("atl");
   if (at) { const n = mIdx(at) + 2, f = `${Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, "0")}-08`; rows.push(approx("atl", "wages", "Wages: Atlanta Fed tracker", "monthly, via FRED", at, f, addDays(f, 12), "")); }
   rows.push(exact("food", "pipe", "Food prices (CPI)", "BLS, monthly, with CPI", pl("food"), s.cal && s.cal.cpi, 1, "7:30a"));
@@ -1406,8 +1409,9 @@ function signals(s) {
     add({ key: "wages", name: "Wages", m: w.m, value: pct1(w.v), d, thr: 0.2, dir,
       note: dir > 0 ? `Pay growth speeding up (${pct1(then)} six months ago)` : dir < 0 ? `Pay growth slowing (${pct1(then)} six months ago)` : `Pay growth steady (${then != null ? pct1(then) : "–"} six months ago)`,
       short: dir > 0 ? `Pay Growth Speeding Up to ${pct1(w.v)}` : dir < 0 ? `Pay Growth Slowing to ${pct1(w.v)}` : `Pay Growth Steady at ${pct1(w.v)}`,
-      what: "Average hourly pay of private-sector workers vs a year earlier (BLS), and the typical worker's raise (Atlanta Fed tracker). Faster pay growth can feed prices.",
-      lines: [{ k: "ahe", label: "Hourly pay", col: "#FFFFFF", w: 2.2 }, { k: "atl", label: "Typical worker's raise", col: "#30D158", w: 1.8 }] });
+      what: "Average hourly pay of private-sector workers vs a year earlier (BLS), and the typical worker's raise (Atlanta Fed tracker). Faster pay growth can feed prices. Below, on its own scale: the quits rate, the share of workers leaving their job by choice each month (BLS JOLTS). Quits tend to turn before pay: when fewer people leave for better-paying jobs, employers don't have to raise pay as fast to keep them.",
+      lines: [{ k: "ahe", label: "Hourly pay", col: "#FFFFFF", w: 2.2 }, { k: "atl", label: "Typical worker's raise", col: "#30D158", w: 1.8 }],
+      strip: [{ k: "quits", label: "Quits rate, % of jobs", col: "#64D2FF", w: 2 }] });
   }
   // 4. Oil vs a year ago
   const o = L(P.wti), price = o && P.wtiPrice ? P.wtiPrice[o.m] : null;
@@ -1771,7 +1775,12 @@ function SG() { return (D.sig && D.sig.list) || []; }
 var MAIN = [{ k: "cpi", label: "Inflation now", col: "#FFFFFF", w: 2.4 }, { k: "exp", label: "Expected next year", col: "#FF9F0A", w: 2.2 }];
 function charts() {
   var out = [{ id: "c1", leg: "leg1", sub: "sub1", lines: MAIN }];
-  SG().forEach(function (sg, n) { if (OPEN[sg.key]) out.push({ id: "g" + n, leg: "gl" + n, sub: "gs" + n, lines: sg.lines, target: sg.target, unit: sg.unit, h: sg.future ? 220 : 150, chips: sg.chips, future: sg.future }); });
+  SG().forEach(function (sg, n) {
+    if (!OPEN[sg.key]) return;
+    out.push({ id: "g" + n, leg: "gl" + n, sub: "gs" + n, lines: sg.lines, target: sg.target, unit: sg.unit, h: sg.future ? 220 : 150, chips: sg.chips, future: sg.future });
+    // a small second chart under it, on its own scale (the Wages card's quits rate)
+    if (sg.strip && sg.strip.some(function (ln) { return Object.keys(S(ln.k)).length; })) out.push({ id: "g" + n + "q", leg: "gl" + n + "q", lines: sg.strip, h: 96 });
+  });
   return out;
 }
 function ownEnd(lines) { var e = -1; lines.forEach(function (ln) { var x = lastI(ln.k); if (x != null && x > e) e = x; }); return e; }
@@ -1870,7 +1879,9 @@ function renderVerdict() {
   el("verdict").innerHTML = '<div class="arr" style="color:' + col + '">' + ARR[String(G.dir)] + '</div><div><div class="vt">' + esc(G.verdict || "Waiting for data") + '</div><div class="vc">' + esc(G.count || "") + '</div><div class="vn">A simple scorecard of ' + G.n + " signals, not a forecast. Tap a signal for its chart.</div></div>";
   el("sigs").innerHTML = G.list.map(function (sg, n) {
     return '<div class="sig' + (OPEN[sg.key] ? " open" : "") + '" data-k="' + sg.key + '"><div class="srow"><div class="a" style="color:' + DIRC[String(sg.dir)] + '">' + ARR[String(sg.dir)] + '</div><div class="t"><b>' + esc(sg.name) + "</b><div>" + esc(sg.note) + '</div></div><div class="v">' + esc(sg.value) + "<i>" + esc(sg.m ? mLab(idx(sg.m)) : "") + '</i></div><div class="chev">›</div></div>' +
-      '<div class="sbody"><div class="bsub" id="gs' + n + '"></div><div class="legend" id="gl' + n + '"></div><div class="wrap"><svg class="chart small" id="g' + n + '"></svg><div class="touch" id="tg' + n + '"></div></div><div class="what">' + esc(sg.what) + "</div></div></div>";
+      '<div class="sbody"><div class="bsub" id="gs' + n + '"></div><div class="legend" id="gl' + n + '"></div><div class="wrap"><svg class="chart small" id="g' + n + '"></svg><div class="touch" id="tg' + n + '"></div></div>' +
+      (sg.strip ? '<div class="legend" id="gl' + n + 'q" style="margin-top:6px"></div><div class="wrap"><svg class="chart small" id="g' + n + 'q"></svg><div class="touch" id="tg' + n + 'q"></div></div>' : "") +
+      '<div class="what">' + esc(sg.what) + "</div></div></div>";
   }).join("");
   bindAll();
 }
@@ -2175,7 +2186,7 @@ function bind(id) {
   t.addEventListener("pointermove", function (e) { onMove(id, e); });
   ["pointerup", "pointercancel", "pointerleave"].forEach(function (ev) { t.addEventListener(ev, function (e) { onUp(id, e); }); });
 }
-function bindAll() { bind("c1"); SG().forEach(function (sg, n) { bind("g" + n); }); }
+function bindAll() { bind("c1"); SG().forEach(function (sg, n) { bind("g" + n); if (sg.strip) bind("g" + n + "q"); }); }
 document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
 window.addEventListener("resize", function () { drawCharts(); try { var V = oddsView(); if (V) drawOddsChart(V); } catch (e) {} });
 window.setStatus = function (t) { el("status").textContent = t || ""; };
