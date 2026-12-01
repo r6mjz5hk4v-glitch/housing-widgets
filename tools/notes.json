@@ -683,6 +683,10 @@
  ],
  "InflationWidget.js": [
   {
+   "d": "2026-12-01",
+   "t": "The Fed odds card now charts each outcome's odds day by day since the last meeting, with today as a hollow circle (hold to read a day), in place of the week-ago and month-ago bars. It starts over after each decision, and the PDF's Fed slide shows the same chart."
+  },
+  {
    "d": "2026-11-29",
    "t": "The Wages card adds a small quits-rate chart under the pay lines, since quits tend to turn before pay does."
   },

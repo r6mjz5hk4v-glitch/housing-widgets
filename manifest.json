@@ -1,5 +1,5 @@
 {
- "updated": "Nov 30, 2026",
+ "updated": "Dec 1, 2026",
  "files": [
   {
    "name": "Setup",
@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "e4039174",
+   "hash": "2fe3a5f1",
    "notes": [
+    {
+     "d": "2026-12-01",
+     "t": "The Fed odds card now charts each outcome's odds day by day since the last meeting, with today as a hollow circle (hold to read a day), in place of the week-ago and month-ago bars. It starts over after each decision, and the PDF's Fed slide shows the same chart."
+    },
     {
      "d": "2026-11-29",
      "t": "The Wages card adds a small quits-rate chart under the pay lines, since quits tend to turn before pay does."
@@ -504,10 +508,6 @@
     {
      "d": "2026-11-29",
      "t": "The Goods card's import line now leaves out food and fuel, so oil swings no longer move it, and the card explains how to read store prices against border prices."
-    },
-    {
-     "d": "2026-11-28",
-     "t": "The tiles are now all drivers: CPI's tile is now Food (with groceries), and PPI's is now Goods (core goods prices, with import prices before tariffs). The verdict, signal cards, charts, schedule and PDF follow the new mix."
     }
    ]
   },
