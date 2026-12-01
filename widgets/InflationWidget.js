@@ -1010,7 +1010,8 @@ function onOrBefore(by, day) { let best = null; for (const k of Object.keys(by))
 async function getFedOdds(s) {
   s = s || LIVE_S || readStore();
   const kept = s.fedodds;
-  if (!FRED_FORCE && kept && kept.at && Date.now() - kept.at < ODDS_EVERY_H * 3600e3 && !kept.err) return kept;
+  // (odds saved by an older version, without the daily history, count as out of date)
+  if (!FRED_FORCE && kept && kept.at && Date.now() - kept.at < ODDS_EVERY_H * 3600e3 && !kept.err && kept.hist) return kept;
   const F = s.fedcal;
   if (!F || !F.meetings || !F.meetings.length) throw new Error("needs the Fed's meeting calendar first (it loads with this view)");
   const today = todayCT();
