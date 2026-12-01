@@ -248,8 +248,12 @@
     "fred"
    ],
    "sig": "// Existing Homes for Scriptable",
-   "hash": "7a8f1ab2",
+   "hash": "a811557e",
    "notes": [
+    {
+     "d": "2026-11-30",
+     "t": "The widget face now stacks homes for sale and sales in two panels, each on its own scale, so sales no longer sits flat under the much bigger for-sale number."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -257,10 +261,6 @@
     {
      "d": "2026-11-22",
      "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
-    },
-    {
-     "d": "2026-11-18",
-     "t": "No more false Update ready right after installing: it double-checks GitHub before showing the notice."
     }
    ]
   },

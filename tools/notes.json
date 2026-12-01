@@ -297,6 +297,10 @@
  ],
  "ExistingHomesWidget.js": [
   {
+   "d": "2026-11-30",
+   "t": "The widget face now stacks homes for sale and sales in two panels, each on its own scale, so sales no longer sits flat under the much bigger for-sale number."
+  },
+  {
    "d": "2026-11-23",
    "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
   },
