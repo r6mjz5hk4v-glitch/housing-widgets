@@ -2,6 +2,10 @@
  "MortgageSpreadWidget.js": [
   {
    "d": "2026-11-30",
+   "t": "The end-of-line values on the forecast charts now say whose forecast they are: \u201cMBA 4.9%\u201d and \u201cPros 4.78%\u201d (the Philadelphia Fed's professional forecasters)."
+  },
+  {
+   "d": "2026-11-30",
    "t": "The forecast charts' end labels are now just the value next to each line's end dot, placed so they never sit on a line; names stay in the line above each chart and the tables."
   },
   {

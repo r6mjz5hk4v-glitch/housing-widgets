@@ -955,7 +955,7 @@ window.printPdf = function (jsPDF, fonts) {
     if (lmq && SFM.inW(qMid(lmq.q))) {
       var drS = [SFM.act.map(function (p) { return [XS(p[0]), YS(p[1])]; }), [[txS, YS(SFM.last[1])]].concat(SFM.mba.map(function (x) { return [XS(qMid(x.q)), YS(x.v)]; }))]
         .concat(SFM.old.map(function (o) { return { p: o.q.map(function (x) { return [XS(qMid(x.q)), YS(x.v)]; }), w: 0.2 }; }));
-      var ltS = lmq.v + " bps"; font(true, 9.5, GOLD);
+      var ltS = "MBA " + lmq.v + " bps"; font(true, 9.5, GOLD);
       var bS = endSpot(XS(qMid(lmq.q)), YS(lmq.v), doc.getTextWidth(ltS) + 1, 10, [LS, RS, TS, BS], drS, [[txS - 30, TS, txS - 2, TS + 10], [txS - 60, YS(SFM.last[1]) - 16, txS - 3, YS(SFM.last[1]) - 4]]);
       doc.text(ltS, bS[0], bS[3] - 2);
     }
@@ -1013,9 +1013,9 @@ window.printPdf = function (jsPDF, fonts) {
       .concat(TFM.mbaOld.map(function (o) { return { p: ptT(o.q), w: 0.2 }; })).concat(TFM.spfOld.map(function (o) { return { p: ptT(o.q), w: 0.2 }; }))
       .concat([ptT(TFM.mba, TFM.mbaJoin ? [txT, tyT] : null), ptT(TFM.spfNow, TFM.spfJoin ? [txT, tyT] : null)]);
     var tkT = [[txT - 30, TT, txT - 2, TT + 10], [txT - 40, tyT - 16, txT - 3, tyT - 4]];
-    [[emL, PGOLD, 1], [esL, PPUR, 2]].forEach(function (r) {
+    [[emL, PGOLD, 1, "MBA "], [esL, PPUR, 2, "Pros "]].forEach(function (r) {
       if (!r[0] || !TFM.inW(qMid(r[0].q))) return;
-      var t = r[0].v.toFixed(r[2]) + "%"; font(true, 9.5, r[1]);
+      var t = r[3] + r[0].v.toFixed(r[2]) + "%"; font(true, 9.5, r[1]);
       var b = endSpot(XT(qMid(r[0].q)), YT(r[0].v), doc.getTextWidth(t) + 1, 10, [LT, RT, TT, BT], drT, tkT);
       doc.text(t, b[0], b[3] - 2);
     });
@@ -2946,7 +2946,7 @@ function renderSpreadFc() {
     s += '<path d="' + dm + '" fill="none" stroke="' + FC_GOLD + '" stroke-width="2.4" stroke-dasharray="6 4" stroke-linejoin="round"/>';
     M.mba.forEach(function (x) { s += '<circle cx="' + X(qMid(x.q)).toFixed(1) + '" cy="' + Y(x.v).toFixed(1) + '" r="3" fill="' + FC_GOLD + '"/>'; });
     // just the value at the end dot; the line above the chart and the table name it
-    var lm = M.mba[M.mba.length - 1], lt = lm.v + " bps";
+    var lm = M.mba[M.mba.length - 1], lt = "MBA " + lm.v + " bps";
     drawn.push([[tx, Y(M.last[1])]].concat(M.mba.map(function (x) { return [X(qMid(x.q)), Y(x.v)]; })));
     var lb = endSpot(X(qMid(lm.q)), Y(lm.v), lt.length * 6.4 + 2, 12, [m.l, w - m.r, m.t, h - m.b], drawn, taken);
     s += '<text x="' + lb[0].toFixed(1) + '" y="' + (lb[3] - 2).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + lt + "</text>";
@@ -3048,9 +3048,9 @@ function renderTenFc() {
     .concat(M.mbaOld.map(function (o) { return { p: pts(o.q), w: 0.2 }; })).concat(M.spfOld.map(function (o) { return { p: pts(o.q), w: 0.2 }; }))
     .concat([pts(M.mba, M.mbaJoin ? [tx, ty] : null), pts(M.spfNow, M.spfJoin ? [tx, ty] : null)]);
   var taken = [[tx - 40, m.t, tx - 2, m.t + 12]], PL = [m.l, w - m.r, m.t, h - m.b];
-  [[M.mba, FC_GOLD, 1], [M.spfNow, SPF_HEX, 2]].forEach(function (r) {
+  [[M.mba, FC_GOLD, 1, "MBA "], [M.spfNow, SPF_HEX, 2, "Pros "]].forEach(function (r) {
     if (!r[0].length) return;
-    var e = r[0][r[0].length - 1], t = e.v.toFixed(r[2]) + "%", b = endSpot(X(qMid(e.q)), Y(e.v), t.length * 6.4 + 2, 12, PL, drawn, taken);
+    var e = r[0][r[0].length - 1], t = r[3] + e.v.toFixed(r[2]) + "%", b = endSpot(X(qMid(e.q)), Y(e.v), t.length * 6.4 + 2, 12, PL, drawn, taken);
     labs += '<text x="' + b[0].toFixed(1) + '" y="' + (b[3] - 2).toFixed(1) + '" fill="' + r[1] + '" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
   });
   s += '<circle cx="' + tx + '" cy="' + ty + '" r="4" fill="#64A8FF" stroke="#1C1C1E" stroke-width="1.5"/>';
@@ -3062,11 +3062,11 @@ function renderTenFc() {
     revHtml("How forecasters’ call has moved (10-year, %; newest survey first)", revTable(tfcSpfRounds(M.F), M.last[0]), SPF_HEX, function (v) { return v.toFixed(2) + "%"; });
   el("tfcLeg").innerHTML = '<span><i style="background:#64A8FF"></i>10-year Treasury</span>' +
     (M.F.mba ? '<span><i class="dash"></i>MBA (' + M.F.mba.vintage + ")</span>" : "") +
-    (M.spfNew ? '<span><i class="dash" style="border-top-color:' + SPF_HEX + ';border-top-style:dotted"></i>Forecasters (' + M.spfNew.vintage + " survey)</span>" : "") +
+    (M.spfNew ? '<span><i class="dash" style="border-top-color:' + SPF_HEX + ';border-top-style:dotted"></i>Pro forecasters, “Pros” (' + M.spfNew.vintage + " survey)</span>" : "") +
     (M.mbaOld.length || M.spfOld.length ? '<span><i class="dash" style="opacity:0.45"></i>Earlier rounds, fainter</span>' : "");
   el("tfcNote").textContent = "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Blue: the 10-year Treasury yield (FRED DGS10), monthly averages joined to the latest close. Gold: MBA's Mortgage Finance Forecast for the 10-year, quarterly averages plotted mid-quarter, rounded to 0.1%" +
     (M.mbaOld.length ? "; fainter gold: the forecasts before it (" + M.mbaOld.map(function (o) { return o.name; }).join(", ") + ")" : "") + ". Purple: the median forecast of the Philadelphia Fed's Survey of Professional Forecasters (about 35 forecasters, quarterly), for the survey quarter and the four after" +
-    (M.spfOld.length ? "; fainter purple: the three surveys before it (" + M.spfOld.map(function (o) { return o.vintage; }).join(", ") + ")" : "") + ". A forecast made in the last six weeks is joined to today's yield; an older one starts at its own first quarter, so it doesn't draw a jump at today. The newest MBA round and the newest survey show their last value at the end of the line; the tables compare the rounds." + (M.F.spfError && !M.spfNew ? " The forecasters' survey didn't load: " + M.F.spfError + "." : "");
+    (M.spfOld.length ? "; fainter purple: the three surveys before it (" + M.spfOld.map(function (o) { return o.vintage; }).join(", ") + ")" : "") + ". A forecast made in the last six weeks is joined to today's yield; an older one starts at its own first quarter, so it doesn't draw a jump at today. The newest MBA round and the newest survey (“Pros”) show their last value at the end of the line; the tables compare the rounds." + (M.F.spfError && !M.spfNew ? " The forecasters' survey didn't load: " + M.F.spfError + "." : "");
 }
 fcZoomable("tfcTouch", "tfcChart", tfcModel, function (v) { TFV = v; }, renderTenFc);
 var mbaWanted = false;
