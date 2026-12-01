@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "1dae985d",
+   "hash": "1332757f",
    "notes": [
+    {
+     "d": "2026-12-01",
+     "t": "Fed odds now say when they're from: during trading hours the time of the latest futures price (“Dec 1, 10:52a”), otherwise “Dec 1 close”. The face shows it too, so you can tell when it's behind the app."
+    },
     {
      "d": "2026-12-01",
      "t": "Fix: the Fed odds history chart now appears the first time you open the view after updating, instead of up to 2 hours later."
@@ -504,10 +508,6 @@
     {
      "d": "2026-12-01",
      "t": "The Fed odds card now charts each outcome's odds day by day since the last meeting, with today as a hollow circle (hold to read a day), in place of the week-ago and month-ago bars. It starts over after each decision, and the PDF's Fed slide shows the same chart."
-    },
-    {
-     "d": "2026-11-29",
-     "t": "The Wages card adds a small quits-rate chart under the pay lines, since quits tend to turn before pay does."
     }
    ]
   },

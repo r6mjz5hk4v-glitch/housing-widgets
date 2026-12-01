@@ -949,6 +949,7 @@ const YAHOO_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWe
 const ODDS_EVERY_H = 2; // futures trade all day; a fresh look at most every 2 hours
 const ODDS_MEETINGS = 6;
 let LIVE_S = null; // the store being refreshed (the Fix panel's Retry uses it)
+let ZQ_PX_AT = 0; // when Yahoo's newest futures price traded (ms), for "as of" labels
 function ymNext(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; }
 function ymPrev(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; }
 function ymDays(ym) { return new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(); }
@@ -970,7 +971,7 @@ async function zqCloses(ym) {
       const off = (res.meta && res.meta.gmtoffset) || 0, cl = ((res.indicators || {}).quote || [{}])[0].close || [], by = {};
       res.timestamp.forEach((t, i) => { if (cl[i] != null && cl[i] > 80 && cl[i] < 101) by[new Date((t + off) * 1000).toISOString().slice(0, 10)] = +cl[i]; });
       const meta = res.meta || {};
-      if (meta.regularMarketPrice > 80 && meta.regularMarketTime) by[new Date((meta.regularMarketTime + off) * 1000).toISOString().slice(0, 10)] = +meta.regularMarketPrice;
+      if (meta.regularMarketPrice > 80 && meta.regularMarketTime) { by[new Date((meta.regularMarketTime + off) * 1000).toISOString().slice(0, 10)] = +meta.regularMarketPrice; ZQ_PX_AT = Math.max(ZQ_PX_AT, meta.regularMarketTime * 1000); }
       if (!Object.keys(by).length) throw new Error("no prices");
       return by;
     } catch (e) { last = e; }
@@ -1032,6 +1033,7 @@ async function getFedOdds(s) {
   const months = [];
   for (let ym = today.slice(0, 7), last = ymNext(ahead[ahead.length - 1].slice(0, 7)); ym <= last; ym = ymNext(ym)) months.push(ym);
   const closes = {}, missing = [];
+  ZQ_PX_AT = 0;
   for (const ym of months) {
     try { closes[ym] = await zqCloses(ym); } catch (e) { missing.push(String(e.message || e)); }
     await new Promise((r) => Timer.schedule(150, false, r));
@@ -1061,7 +1063,7 @@ async function getFedOdds(s) {
   const hist = [];
   [...days].sort().forEach((d) => { const o = asOf(d); const m = o && o.day === d && o.meetings.find((x) => x.date === next); if (m) hist.push({ d, dist: m.dist }); });
   return { at: Date.now(), day: now.day, effr: now.effr, lower: now.lower, upper: now.upper, meetings: now.meetings.slice(0, ODDS_MEETINGS),
-    week: back(7), month: back(30), hist: { since, meeting: next, days: hist }, missing: missing.slice(0, 3), err: null };
+    week: back(7), month: back(30), hist: { since, meeting: next, days: hist }, pxAt: ZQ_PX_AT || null, missing: missing.slice(0, 3), err: null };
 }
 
 function storePath() { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), STORE_FILE); }
@@ -1180,6 +1182,20 @@ function ctStamp(ms) {
 function agoText(ms) { const m = Math.round((Date.now() - ms) / 60000); return m < 60 ? `${Math.max(1, m)} min ago` : m < 48 * 60 ? `${Math.round(m / 60)} hrs ago` : `${Math.round(m / 1440)} days ago`; }
 function nthWeekday(y, m0, wd, n) { const d = new Date(Date.UTC(y, m0, 1)); let c = 0; for (;;) { if (d.getUTCDay() === wd && ++c === n) return isoDay(d); d.setUTCDate(d.getUTCDate() + 1); } }
 function addDays(iso, n) { const d = new Date(iso + "T12:00:00Z"); d.setUTCDate(d.getUTCDate() + n); return isoDay(d); }
+// when the odds are from: during trading hours (a price from before 4:00p CT that day) the
+// time of the newest price, e.g. "Dec 1, 10:52a" ("as of 10:52a" when short); else "Dec 1 close"
+function oddsWhen(fo, short) {
+  let t = null;
+  if (fo && fo.pxAt) {
+    try {
+      const p = {};
+      new Intl.DateTimeFormat("en-US", { timeZone: CT, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).formatToParts(new Date(fo.pxAt)).forEach((x) => { p[x.type] = x.value; });
+      const h = +p.hour % 24;
+      if (`${p.year}-${p.month}-${p.day}` === fo.day && h < 16) t = `${h % 12 || 12}:${p.minute}${h < 12 ? "a" : "p"}`;
+    } catch (e) {}
+  }
+  return t ? (short ? `as of ${t}` : `${ctDay(fo.day)}, ${t}`) : `${ctDay(fo.day)} close`;
+}
 function todayCT() { try { const p = new Date().toLocaleDateString("en-US", { timeZone: CT, year: "numeric", month: "2-digit", day: "2-digit" }).split("/"); return `${p[2]}-${p[0]}-${p[1]}`; } catch (e) { return isoDay(new Date()); } }
 function daysBetween(a, b) { return Math.round((Date.parse(b + "T12:00:00Z") - Date.parse(a + "T12:00:00Z")) / 864e5); }
 const plural = (n, w) => `${n} ${w}${n === 1 ? "" : "s"}`;
@@ -1309,7 +1325,7 @@ function schedule(s) {
   const fo2 = s.fedodds;
   if (fo2 && fo2.day) {
     const age = daysBetween(fo2.day, today), bad = !!(s.src.fedodds && s.src.fedodds.err), lateO = age > 4 || bad;
-    rows.push({ key: "fedodds", name: "Market odds of Fed moves", every: "fed funds futures (CBOT via Yahoo), every trading day", last: `${ctDay(fo2.day)} close`,
+    rows.push({ key: "fedodds", name: "Market odds of Fed moves", every: "fed funds futures (CBOT via Yahoo), every trading day", last: oddsWhen(fo2),
       main: lateO ? `${plural(age, "day")} old` : "next trading day", sub: lateO ? `newest prices are from ${ctDay(fo2.day)}` : "", late: lateO,
       why: lateO ? why("fedodds", "(checked only when you open this view)") : undefined, sort: lateO ? fo2.day : addDays(today, 1) });
   } else rows.push({ key: "fedodds", name: "Market odds of Fed moves", every: "fed funds futures, every trading day", last: "–", main: "not loaded", sub: "", late: true, why: why("fedodds", "(checked only when you open this view)"), sort: "0" });
@@ -1548,7 +1564,9 @@ function face(s) {
     const big = `${Math.round(q * 100)}% ${st < 0 ? "cut" : st > 0 ? "hike" : "hold"}`, col = st < 0 ? "#64D2FF" : st > 0 ? "#FF9F0A" : "#E5E5EA";
     const bigW = wOf(big, 33);
     text(big, xr - bigW, y0 + 100, bigW, 42, 33, col, "heavy", "right");
-    text(`Fed ${ctDay(m0.date)}${st ? `, ${st < 0 ? "cut" : "hike"} ${size}` : ""}`, xl, y0 + 104, xr - bigW - xl - 8, 36, 27, "#AEAEB2", "bold");
+    text(`Fed ${ctDay(m0.date)}${st ? `, ${st < 0 ? "cut" : "hike"} ${size}` : ""}`, xl, y0 + 96, xr - bigW - xl - 8, 36, 27, "#AEAEB2", "bold");
+    // when these odds are from, so a face that's behind the app shows it
+    text(oddsWhen(fo, fo.day === today), xl, y0 + 128, xr - bigW - xl - 8, 26, 20, "#8E8E93", "semi");
   } else {
     // no odds yet: the next meeting's date, from the Fed's calendar
     const nx = s.fedcal && s.fedcal.meetings && s.fedcal.meetings.find((m) => m.end >= today);
@@ -1590,7 +1608,7 @@ function payload(s) {
       ...Object.fromEntries(Object.entries(forecasts(s)).map(([k, v]) => [k, pick(v)])),
     },
     fed: fedCalView(s),
-    odds: s.fedodds && s.fedodds.meetings ? { day: s.fedodds.day, effr: s.fedodds.effr, lower: s.fedodds.lower, upper: s.fedodds.upper, meetings: s.fedodds.meetings, week: s.fedodds.week, month: s.fedodds.month, hist: s.fedodds.hist || null } : null,
+    odds: s.fedodds && s.fedodds.meetings ? { day: s.fedodds.day, effr: s.fedodds.effr, lower: s.fedodds.lower, upper: s.fedodds.upper, meetings: s.fedodds.meetings, week: s.fedodds.week, month: s.fedodds.month, hist: s.fedodds.hist || null, when: oddsWhen(s.fedodds) } : null,
     fcInfo: { spf: s.spf && s.spf.path ? `Q${s.spf.path.q} ${s.spf.path.y} survey` : null, fannie: s.fannie ? mLabel(s.fannie.pub) : null, clev: s.clevPath ? mLabel(s.clevPath.m) : null, fed: s.fomc && s.fomc.date ? s.fomc.date : null },
     fomc: s.fomc || null,
     sched: schedule(s),
@@ -2066,7 +2084,7 @@ function renderOdds() {
   var V = oddsView(), box = el("odds");
   if (!V) { box.style.display = "none"; return; }
   box.style.display = "";
-  var O = V.O, h = '<div class="fedHead"><b>What the market expects from the Fed</b><span>fed funds futures · ' + oddsDay(O.day) + " close</span></div>";
+  var O = V.O, h = '<div class="fedHead"><b>What the market expects from the Fed</b><span>fed funds futures · ' + (O.when || oddsDay(O.day) + " close") + "</span></div>";
   // the next decision: a bar per outcome
   h += '<div class="oddsT">Odds for the ' + oddsDay(V.m0.date) + " decision</div>";
   V.L.filter(function (x) { return x.p >= 0.005; }).forEach(function (x) {
@@ -2077,7 +2095,7 @@ function renderOdds() {
   // how those odds have moved, day by day, since the last meeting
   var OH = oddsHist(O);
   if (OH) {
-    h += '<div class="oddsT" style="margin-top:12px">How the odds have moved since ' + oddsDay(OH.since) + '</div><div class="oddsSub">Each outcome’s odds at every day’s close; today is the hollow circle. Hold the chart to read a day.</div>';
+    h += '<div class="oddsT" style="margin-top:12px">How the odds have moved since ' + oddsDay(OH.since) + '</div><div class="oddsSub">Each outcome’s odds at every day’s close; the hollow circle is ' + (O.when || "today") + '. Hold the chart to read a day.</div>';
     h += '<div style="position:relative"><svg id="oddsHist" style="display:block;width:100%;height:180px"></svg><div class="touch" id="oddsHistT"></div></div><div class="oddsPick" id="oddsHistPick"></div>';
   }
   // the expected rate after each meeting
@@ -2410,7 +2428,7 @@ window.printPdf = function (jsPDF, fonts) {
     if (OHp) {
       var hT = TA + outs.length * bandH + 42, hB = BA, hL = LA + 26, hR = RA - 70, hd = OHp.days, hn0 = hd[0].n, hn1 = hd[hd.length - 1].n;
       font(true, 10, INK); doc.text(clean("How the Odds Have Moved Since " + oddsDay(OHp.since)), LA, hT - 22);
-      font(false, 7.6, GRY); doc.text("Each outcome's odds at every day's close; today is the hollow circle", LA, hT - 11);
+      font(false, 7.6, GRY); doc.text(clean("Each outcome's odds at every day's close; the hollow circle is " + (OV.O.when || "today")), LA, hT - 11);
       var HX = function (n) { return hL + (n - hn0) / Math.max(1, hn1 - hn0) * (hR - hL); }, HY = function (p) { return hB - p * (hB - hT); };
       doc.setLineWidth(0.5);
       [0, 0.5, 1].forEach(function (g) { doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.line(hL, HY(g), hR, HY(g)); font(false, 7.5, GRY); doc.text(Math.round(g * 100) + "%", hL - 4, HY(g) + 2.5, { align: "right" }); });
@@ -2450,7 +2468,7 @@ window.printPdf = function (jsPDF, fonts) {
       font(false, 8, GRY); doc.text(clean(oddsDay(m.date)) + (i === 0 || m.date.slice(0, 4) !== ms[i - 1].date.slice(0, 4) ? " '" + m.date.slice(2, 4) : ""), XB(i), BB + 14, { align: "center" });
     });
     font(false, 7.6, GRY);
-    doc.text(doc.splitTextToSize(clean("Prices as of the " + oddsDay(OV.O.day) + " close. Worked out with the method of CME's FedWatch, so close to CME's numbers but not identical."), RB - LA).slice(0, 2), LA, H - 64);
+    doc.text(doc.splitTextToSize(clean("Prices as of " + (OV.O.when && OV.O.when.indexOf("close") < 0 ? OV.O.when + " CT" : "the " + oddsDay(OV.O.day) + " close") + ". Worked out with the method of CME's FedWatch, so close to CME's numbers but not identical."), RB - LA).slice(0, 2), LA, H - 64);
     banner(3);
   }
   return doc;

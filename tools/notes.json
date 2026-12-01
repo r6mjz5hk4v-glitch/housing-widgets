@@ -684,6 +684,10 @@
  "InflationWidget.js": [
   {
    "d": "2026-12-01",
+   "t": "Fed odds now say when they're from: during trading hours the time of the latest futures price (\u201cDec 1, 10:52a\u201d), otherwise \u201cDec 1 close\u201d. The face shows it too, so you can tell when it's behind the app."
+  },
+  {
+   "d": "2026-12-01",
    "t": "Fix: the Fed odds history chart now appears the first time you open the view after updating, instead of up to 2 hours later."
   },
   {
