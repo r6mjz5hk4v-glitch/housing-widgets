@@ -22,7 +22,7 @@ function setting(key, fallback) {
 // NAR's latest 13 months, so the widget keeps every month it sees and the
 // history grows; history is built in (adjusted sales from 1999, raw sales from
 // Dec 2023, inventory from 2019).
-// Small widget: the trailing 12 months of homes for sale and sales, each in its own panel.
+// Small widget: the trailing 12 months of homes for sale and sales, each on its own axis.
 // Tap for the full screen: one chart of the last 12 months, solid, with the
 // same months a year earlier dotted in the same color (tap a chip to hide a
 // line), then each line's history, pinch to zoom. Share as PDF: the
@@ -670,9 +670,9 @@ function drawText(ctx, str, rect, font, hex, align) {
   if (align === "right") ctx.setTextAlignedRight(); else if (align === "center") ctx.setTextAlignedCenter(); else ctx.setTextAlignedLeft();
   ctx.drawTextInRect(str, rect);
 }
-// Face: the trailing 12 months, one stacked panel per line, each on its own scale (the last
-// 12 months solid, the same months a year earlier dotted, only the lines left on in the
-// full-screen legend), each line's latest month value at its right end.
+// Face: the trailing 12 months, both lines in one box, each on its own axis (the last 12
+// months solid, the same months a year earlier dotted, only the lines left on in the
+// full-screen legend), and each line's latest value with its change from a year earlier.
 function legendFile() { return CFG.file.replace(/\.json$/, "-legend.json"); }
 function smallImage(s) {
   const W = 170, ctx = new DrawContext();
@@ -691,29 +691,48 @@ function smallImage(s) {
   const cm = [], pm = [];
   for (let i = 11; i >= 0; i--) { cm.push(ms(li - i)); pm.push(ms(li - i - 12)); }
   const hidden = readJSON(legendFile()) || {};
-  // ---- chart: one panel per line, stacked (homes for sale on top), each on its own scale
-  // so a small number like monthly sales isn't squashed flat under a big one; each line's
-  // latest value at its right end ----
-  const L0 = 14, R = 122, T = 34, B = 128, GAP = 8;
+  // ---- chart: both lines in one box, each on its own axis (homes for sale on the left in its
+  // color, sales on the right), each zoomed to its own last 12 months and the year before;
+  // the latest values, with the change from a year earlier, in two short lines under the title ----
+  const L0 = 38, R = 132, T = 58, B = 131;
   const lines = CFG.lines.filter((L) => !L.bar && !L.histOnly && !hidden[L.k] && s.lines[L.k] && s.lines[L.k].length)
-    .sort((a, b) => (b.stock ? 1 : 0) - (a.stock ? 1 : 0));
+    .sort((a, b) => (b.stock ? 1 : 0) - (a.stock ? 1 : 0)).slice(0, 2);
   const X = (i) => L0 + (i / 11) * (R - L0);
-  ctx.setFillColor(new Color("#48484A"));
-  ctx.fillRect(new Rect(L0, B, R - L0, 0.6));
-  if (!lines.length) drawText(ctx, "All lines are switched off in the legend", new Rect(L0, (T + B) / 2 - 14, 142, 26), Font.systemFont(9.5), GRAY, "left");
-  const ph = (B - T - GAP * Math.max(0, lines.length - 1)) / Math.max(1, lines.length);
-  lines.forEach((L, li) => {
-    const pt = T + li * (ph + GAP), pb = pt + ph, lt = pt + 11, lb = pb - 2;
-    if (li) { ctx.setFillColor(new Color("#3A3A3C")); for (let x = L0; x < R; x += 5) ctx.fillRect(new Rect(x, pt - GAP / 2, 2.5, 0.6)); }
-    drawText(ctx, L.short || L.label, new Rect(L0, pt - 1, 90, 10), Font.semiboldSystemFont(8), L.color, "left");
-    // this line's own scale: its last 12 months and the same months a year earlier
+  // each line's range: its last 12 months and the same months a year earlier
+  const rng = lines.map((L) => {
     const mp = new Map(s.lines[L.k].map((p) => [p.m, p.v]));
     let hi = -Infinity, lo = Infinity;
     cm.concat(pm).forEach((m) => { if (mp.has(m)) { hi = Math.max(hi, mp.get(m)); lo = Math.min(lo, mp.get(m)); } });
+    return { mp, lo, hi };
+  });
+  // n equal steps of a round size per axis, so every gridline is a round number on both sides;
+  // n (2 to 4) is whichever lets both lines fill the most of the box
+  const NICE = [1, 2, 2.5, 5];
+  const fit = (lo, hi, n) => {
+    const raw = Math.max((hi - lo) / n, hi * 0.002), mag = Math.pow(10, Math.floor(Math.log10(raw)));
+    for (let k = 0; k < 12; k++) {
+      const c = NICE[k % 4] * mag * Math.pow(10, Math.floor(k / 4)), b0 = Math.floor(lo / c) * c;
+      if (c >= raw * 0.999 && b0 + n * c >= hi) return { st: c, a0: b0, fill: (hi - lo) / (n * c) };
+    }
+    return { st: raw, a0: lo, fill: 1 };
+  };
+  let N = 2, bestFill = -1;
+  [2, 3, 4].forEach((n) => { const f = Math.min.apply(null, rng.filter((r) => isFinite(r.hi)).map((r) => fit(r.lo, r.hi, n).fill).concat([1])); if (f > bestFill + 0.02) { bestFill = f; N = n; } });
+  for (let j = 1; j <= N; j++) { ctx.setFillColor(new Color("#3A3A3C")); ctx.fillRect(new Rect(L0, B - j * (B - T) / N, R - L0, 0.5)); }
+  ctx.setFillColor(new Color("#48484A"));
+  ctx.fillRect(new Rect(L0, B, R - L0, 0.6));
+  if (!lines.length) drawText(ctx, "All lines are switched off in the legend", new Rect(14, (T + B) / 2 - 14, 142, 26), Font.systemFont(9.5), GRAY, "left");
+  const tickFmt = (v, st) => v >= 1e6 ? (v / 1e6).toFixed(st % 1e5 ? 2 : 1) + "M" : Math.round(v / 1e3) + "k";
+  lines.forEach((L, li) => {
+    const { mp, lo, hi } = rng[li];
     if (!isFinite(hi)) return;
-    const pad = Math.max((hi - lo) * 0.08, hi * 0.01);
-    hi += pad; lo = Math.max(0, lo - pad);
-    const Y = (v) => lb - ((v - lo) / (hi - lo || 1)) * (lb - lt);
+    const { st, a0 } = fit(lo, hi, N);
+    const Y = (v) => B - ((v - a0) / (N * st)) * (B - T);
+    for (let j = 0; j <= N; j++) {
+      if (N === 4 && j % 2) continue; // 4 steps: every other gridline is labeled
+      const yy = B - j * (B - T) / N;
+      drawText(ctx, tickFmt(a0 + j * st, st), li ? new Rect(R + 3, yy - 5, 24, 10) : new Rect(14, yy - 5, L0 - 16, 10), Font.mediumSystemFont(7.5), L.color, li ? "left" : "right");
+    }
     // points along a run of months; quarterly lines are flat steps per month
     const hs = (X(1) - X(0)) / 2, clampX = (x) => Math.max(L0, Math.min(R, x));
     const runs = (months) => {
@@ -754,8 +773,10 @@ function smallImage(s) {
       const prelim = L.prelim && cm[last] === s.lines[L.k][s.lines[L.k].length - 1].m;
       if (prelim) { ctx.setFillColor(new Color("#1E1E20")); ctx.fillEllipse(r); ctx.setStrokeColor(new Color(L.color)); ctx.setLineWidth(1.4); ctx.strokeEllipse(r); }
       else { ctx.setFillColor(new Color(L.color)); ctx.fillEllipse(r); }
-      const ty = Math.max(pt + 6, Math.min(pb - 6, Y(v)));
-      drawText(ctx, fmtCount(v), new Rect(R + 5, ty - 7, 156 - R - 3, 14), Font.boldSystemFont(11), L.color, "left");
+      // the latest value and its change from the same month a year earlier, under the title
+      const v0 = mp.get(pm[last]), pc = v0 ? Math.round((v / v0 - 1) * 100) : null;
+      const txt = (L.short || L.label) + " " + fmtCount(v) + (pc == null ? "" : " " + (pc > 0 ? "+" : pc < 0 ? "\u2212" : "±") + Math.abs(pc) + "%");
+      drawText(ctx, txt, new Rect(14, 28 + li * 11, 142, 11), Font.semiboldSystemFont(9), L.color, "left");
     }
   });
   [0, 3, 6, 9, 11].map((i) => [i, MONTH_NAMES[+cm[i].slice(5, 7) - 1]]).forEach(([i, t]) => drawText(ctx, t, i === 0 ? new Rect(L0, B + 3, 30, 10) : new Rect(X(i) - 15, B + 3, 30, 10), Font.systemFont(8), GRAY, i === 0 ? "left" : "center"));

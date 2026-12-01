@@ -298,6 +298,10 @@
  "ExistingHomesWidget.js": [
   {
    "d": "2026-11-30",
+   "t": "The widget face now matches the app's top chart: both lines in one box, each on its own axis fitted to its data, with the latest values and their change from a year ago under the title."
+  },
+  {
+   "d": "2026-11-30",
    "t": "The widget face now stacks homes for sale and sales in two panels, each on its own scale, so sales no longer sits flat under the much bigger for-sale number."
   },
   {
