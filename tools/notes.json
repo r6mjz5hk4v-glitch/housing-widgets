@@ -2,6 +2,10 @@
  "MortgageSpreadWidget.js": [
   {
    "d": "2026-11-30",
+   "t": "The forecast charts' end labels are now just the value next to each line's end dot, placed so they never sit on a line; names stay in the line above each chart and the tables."
+  },
+  {
+   "d": "2026-11-30",
    "t": "Both forecast charts now label only the newest round, and tables under them (beside them in the PDF) show how MBA's and the forecasters' calls moved from round to round, so the labels no longer pile up."
   },
   {

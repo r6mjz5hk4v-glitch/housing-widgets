@@ -950,10 +950,14 @@ window.printPdf = function (jsPDF, fonts) {
       SFM.mba.forEach(function (x) { doc.setFillColor(GOLD[0], GOLD[1], GOLD[2]); doc.circle(XS(qMid(x.q)), YS(x.v), 2.2, "F"); });
     }
     doc.restoreGraphicsState();
-    // only the newest round is labeled, above its line's end; the table on the right compares the rounds
+    // just the value at the newest round's end dot, off every line; the headline, legend and
+    // table on the right name it
     if (lmq && SFM.inW(qMid(lmq.q))) {
-      var mtS = Math.max.apply(null, SFM.mba.map(function (x) { return x.v; }));
-      font(true, 9.5, GOLD); doc.text("MBA " + fcV(SFM.F.mba.vintage) + ": " + lmq.v + " bps by " + qShort(lmq.q), Math.min(XS(qMid(lmq.q)), RS - 2), Math.max(TS + 8, YS(mtS) - 8), { align: "right" });
+      var drS = [SFM.act.map(function (p) { return [XS(p[0]), YS(p[1])]; }), [[txS, YS(SFM.last[1])]].concat(SFM.mba.map(function (x) { return [XS(qMid(x.q)), YS(x.v)]; }))]
+        .concat(SFM.old.map(function (o) { return { p: o.q.map(function (x) { return [XS(qMid(x.q)), YS(x.v)]; }), w: 0.2 }; }));
+      var ltS = lmq.v + " bps"; font(true, 9.5, GOLD);
+      var bS = endSpot(XS(qMid(lmq.q)), YS(lmq.v), doc.getTextWidth(ltS) + 1, 10, [LS, RS, TS, BS], drS, [[txS - 30, TS, txS - 2, TS + 10], [txS - 60, YS(SFM.last[1]) - 16, txS - 3, YS(SFM.last[1]) - 4]]);
+      doc.text(ltS, bS[0], bS[3] - 2);
     }
     pdfRev(revTable(sfcRounds(SFM.F), SFM.last[0]), RS + 34, W - 40, TS + 4, "How MBA's Call Has Moved", "Implied spread, bps; newest round first", GOLD, [176, 146, 76], function (v) { return String(v); });
     var lgS = [{ t: "Freddie Mac 30-yr minus 10-yr Treasury (weekly)", c: SPRO, lw: 1.9 }];
@@ -1002,15 +1006,18 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setFillColor(PBL[0], PBL[1], PBL[2]); doc.circle(txT, tyT, 2.8, "F");
     font(true, 9, PBL); doc.text(TFM.last[1].toFixed(2) + "%", txT - 5, tyT - 6, { align: "right" });
     doc.restoreGraphicsState();
-    // only the newest MBA round and the newest survey are labeled, the higher one above its end and
-    // the lower one below; the tables on the right compare the rounds
-    var labsT = [];
-    if (emL && TFM.inW(qMid(emL.q))) labsT.push({ x: XT(qMid(emL.q)), y: YT(emL.v), t: "MBA " + fcV(TFM.F.mba.vintage) + ": " + emL.v.toFixed(1) + "% by " + qShort(emL.q), c: PGOLD });
-    if (esL && TFM.inW(qMid(esL.q))) labsT.push({ x: XT(qMid(esL.q)), y: YT(esL.v), t: "Forecasters " + fcV(TFM.spfNew.vintage) + ": " + esL.v.toFixed(2) + "% by " + qShort(esL.q), c: PPUR });
-    labsT.sort(function (p, q) { return p.y - q.y; });
-    labsT.forEach(function (it, k) {
-      var below = labsT.length > 1 && k === 1, ly = below ? it.y + 15 : it.y - 8;
-      font(true, 9.5, it.c); doc.text(it.t, Math.min(it.x, RT - 2), Math.max(TT + 8, Math.min(BT - 4, ly)), { align: "right" });
+    // just the value at each newest round's end dot, off every line; the legend and the tables
+    // on the right name them
+    var ptT = function (q, from) { return (from ? [from] : []).concat(q.map(function (x) { return [XT(qMid(x.q)), YT(x.v)]; })); };
+    var drT = [TFM.act.map(function (p) { return [XT(p[0]), YT(p[1])]; })]
+      .concat(TFM.mbaOld.map(function (o) { return { p: ptT(o.q), w: 0.2 }; })).concat(TFM.spfOld.map(function (o) { return { p: ptT(o.q), w: 0.2 }; }))
+      .concat([ptT(TFM.mba, TFM.mbaJoin ? [txT, tyT] : null), ptT(TFM.spfNow, TFM.spfJoin ? [txT, tyT] : null)]);
+    var tkT = [[txT - 30, TT, txT - 2, TT + 10], [txT - 40, tyT - 16, txT - 3, tyT - 4]];
+    [[emL, PGOLD, 1], [esL, PPUR, 2]].forEach(function (r) {
+      if (!r[0] || !TFM.inW(qMid(r[0].q))) return;
+      var t = r[0].v.toFixed(r[2]) + "%"; font(true, 9.5, r[1]);
+      var b = endSpot(XT(qMid(r[0].q)), YT(r[0].v), doc.getTextWidth(t) + 1, 10, [LT, RT, TT, BT], drT, tkT);
+      doc.text(t, b[0], b[3] - 2);
     });
     var yR = pdfRev(revTable(tfcMbaRounds(TFM.F), TFM.last[0]), RT + 34, W - 40, TT + 4, "How MBA's Call Has Moved", "10-year Treasury, %; newest round first", PGOLD, [176, 146, 76], function (v) { return v.toFixed(1) + "%"; });
     pdfRev(revTable(tfcSpfRounds(TFM.F), TFM.last[0]), RT + 34, W - 40, yR + 6, "How Forecasters' Call Has Moved", "Philadelphia Fed survey median, %; newest first", PPUR, [166, 126, 200], function (v) { return v.toFixed(2) + "%"; });
@@ -2843,6 +2850,38 @@ function revTable(rounds, today) {
   if (!cols.length) return null;
   return { cols: cols, rows: rounds.map(function (o, k) { return { name: o.name, latest: !k, vals: cols.map(function (c) { var f = o.q.filter(function (x) { return x.q === c; })[0]; return f ? f.v : null; }) }; }) };
 }
+// where a short value goes by a line's end dot: right of the dot, then above, then below, then
+// left (and a little further out); the first spot inside the plot P [left, right, top, bottom]
+// that crosses no drawn line and no value already placed, else the one that crosses least.
+// lines: arrays of [x, y] points as drawn, or { p: points, w: weight } (a faint earlier round
+// counts for little: a value near its own dot beats one far off); taken: boxes already used [x0, y0, x1, y1]
+function endSpot(x, y, tw, th, P, lines, taken) {
+  var c = [[x + 6, y - th / 2], [x - tw / 2, y - 7 - th], [x - tw / 2, y + 7], [x - tw - 6, y - th / 2], [x + 6, y - th - 5], [x + 6, y + 5], [x - tw / 2, y - 19 - th], [x - tw / 2, y + 19]];
+  var hits = function (b) {
+    var n = 0;
+    taken.forEach(function (o) { if (b[0] < o[2] + 3 && o[0] < b[2] + 3 && b[1] < o[3] + 2 && o[1] < b[3] + 2) n += 10; });
+    lines.forEach(function (L) {
+      var ln = L.p || L, wt = L.w || 1;
+      for (var i = 1; i < ln.length; i++) {
+        var p = ln[i - 1], q = ln[i];
+        if (Math.max(p[0], q[0]) < b[0] - 1 || Math.min(p[0], q[0]) > b[2] + 1 || Math.max(p[1], q[1]) < b[1] - 1 || Math.min(p[1], q[1]) > b[3] + 1) continue;
+        var k = Math.max(1, Math.ceil(Math.max(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])) / 2));
+        for (var j = 0; j <= k; j++) { var sx = p[0] + (q[0] - p[0]) * j / k, sy = p[1] + (q[1] - p[1]) * j / k; if (sx >= b[0] - 1 && sx <= b[2] + 1 && sy >= b[1] - 1 && sy <= b[3] + 1) { n += wt; break; } }
+      }
+    });
+    return n;
+  };
+  var best = null, bn = 1e9;
+  c.forEach(function (pt, k) {
+    // the spots centered over or under the dot slide sideways to stay inside the plot
+    var x0 = k === 1 || k === 2 || k > 5 ? Math.max(P[0], Math.min(P[1] - tw, pt[0])) : pt[0], b = [x0, pt[1], x0 + tw, pt[1] + th];
+    if (b[0] < P[0] || b[2] > P[1] || b[1] < P[2] || b[3] > P[3]) return;
+    var n = hits(b); if (n < bn) { bn = n; best = b; }
+  });
+  if (!best) { var bx = Math.max(P[0], Math.min(P[1] - tw, x - tw / 2)), by = Math.max(P[2], Math.min(P[3] - th, y - 7 - th)); best = [bx, by, bx + tw, by + th]; }
+  taken.push(best);
+  return best;
+}
 function qShort(q) { return "Q" + q.slice(5) + " " + String.fromCharCode(8217) + q.slice(2, 4); }
 // the rounds behind each chart's tables
 function sfcRounds(F) {
@@ -2891,6 +2930,9 @@ function renderSpreadFc() {
   M.act.forEach(function (p, k) { dl += (k ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1); });
   s += '<path d="' + dl + '" fill="none" stroke="' + SFC_HEX + '" stroke-width="2" stroke-linejoin="round"/>';
   s += '<circle cx="' + tx + '" cy="' + Y(M.last[1]) + '" r="4" fill="' + SFC_HEX + '" stroke="#1C1C1E" stroke-width="1.5"/>';
+  // every line as drawn, so the value at the end of the forecast can stay off all of them
+  var drawn = [M.act.map(function (p) { return [X(p[0]), Y(p[1])]; })].concat(M.old.map(function (o) { return { p: o.q.map(function (x) { return [X(qMid(x.q)), Y(x.v)]; }), w: 0.2 }; }));
+  var taken = [[tx - 40, m.t, tx - 2, m.t + 12]];
   // earlier rounds: faint and unlabeled (the table under the chart compares them)
   M.old.forEach(function (o, k) {
     var op = k ? 0.3 : 0.5, d = "";
@@ -2903,9 +2945,11 @@ function renderSpreadFc() {
     M.mba.forEach(function (x) { dm += "L" + X(qMid(x.q)).toFixed(1) + " " + Y(x.v).toFixed(1); });
     s += '<path d="' + dm + '" fill="none" stroke="' + FC_GOLD + '" stroke-width="2.4" stroke-dasharray="6 4" stroke-linejoin="round"/>';
     M.mba.forEach(function (x) { s += '<circle cx="' + X(qMid(x.q)).toFixed(1) + '" cy="' + Y(x.v).toFixed(1) + '" r="3" fill="' + FC_GOLD + '"/>'; });
-    var lm = M.mba[M.mba.length - 1], mtop = Math.max.apply(null, M.mba.map(function (x) { return x.v; }));
-    var lx = X(qMid(lm.q)).toFixed(1);
-    s += '<text x="' + lx + '" y="' + (Y(mtop) - 22).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="10.5" font-weight="700" text-anchor="end" stroke="#1C1C1E" stroke-width="3" paint-order="stroke"><tspan x="' + lx + '">MBA ' + (M.F.mba ? fcV(M.F.mba.vintage) : "") + ':</tspan><tspan x="' + lx + '" dy="12">' + lm.v + " bps by " + qShort(lm.q) + "</tspan></text>";
+    // just the value at the end dot; the line above the chart and the table name it
+    var lm = M.mba[M.mba.length - 1], lt = lm.v + " bps";
+    drawn.push([[tx, Y(M.last[1])]].concat(M.mba.map(function (x) { return [X(qMid(x.q)), Y(x.v)]; })));
+    var lb = endSpot(X(qMid(lm.q)), Y(lm.v), lt.length * 6.4 + 2, 12, [m.l, w - m.r, m.t, h - m.b], drawn, taken);
+    s += '<text x="' + lb[0].toFixed(1) + '" y="' + (lb[3] - 2).toFixed(1) + '" fill="' + FC_GOLD + '" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + lt + "</text>";
   }
   sv.innerHTML = s + "</g>";
   var lm2 = M.mba.length ? M.mba[M.mba.length - 1] : null;
@@ -2984,17 +3028,6 @@ function renderTenFc() {
   s += '<line x1="' + tx + '" x2="' + tx + '" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#8E8E93" stroke-dasharray="2 3"/><text x="' + (tx - 4) + '" y="' + (m.t + 10) + '" fill="#8E8E93" font-size="10" text-anchor="end">Today</text>';
   var dl = ""; M.act.forEach(function (p, k) { dl += (k ? "L" : "M") + X(p[0]).toFixed(1) + " " + Y(p[1]).toFixed(1); });
   s += '<path d="' + dl + '" fill="none" stroke="#64A8FF" stroke-width="2" stroke-linejoin="round"/>';
-  var tags = [];
-  function tag(x, y, t, c, op, bold) {
-    var tw = t.length * (bold ? 6.3 : 5.7) + 2, lx = Math.min(w - m.r - tw - 2, x - tw / 2), ly = y - 7;
-    var hit = function (yy) { return tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(yy - q[1]) < 10; }); };
-    // above the line end, else below, else further out: a crowded tag moves, it never disappears
-    var tries = [y - 7, y + 14, y - 19, y + 26, y - 31, y + 38], k = 0;
-    while (k < tries.length && hit(tries[k])) k++;
-    ly = Math.max(m.t + 9, Math.min(h - m.b - 3, tries[Math.min(k, tries.length - 1)]));
-    tags.push([lx, ly, tw]);
-    return '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="' + c + '" fill-opacity="' + op + '" font-size="9.5" font-weight="' + (bold ? 800 : 600) + '" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
-  }
   function line(q, c, op, wd, dash, from) {
     var d = from ? "M" + from[0].toFixed(1) + " " + from[1].toFixed(1) : "";
     q.forEach(function (x, j) { d += (d ? "L" : "M") + X(qMid(x.q)).toFixed(1) + " " + Y(x.v).toFixed(1); });
@@ -3006,8 +3039,20 @@ function renderTenFc() {
   // earlier rounds: faint and unlabeled (the tables under the chart compare them)
   M.mbaOld.forEach(function (o, k) { s += line(o.q, FC_GOLD, k ? 0.3 : 0.5, 1.4, "4 4"); });
   M.spfOld.forEach(function (o, k) { s += line(o.q, SPF_HEX, k ? 0.3 : 0.5, 1.4, "2 3"); });
-  if (M.mba.length) { s += line(M.mba, FC_GOLD, 1, 2.2, "6 4", M.mbaJoin ? [tx, ty] : null); var em = M.mba[M.mba.length - 1]; labs = tag(X(qMid(em.q)), Y(em.v), "MBA " + (M.F.mba ? fcV(M.F.mba.vintage) + ": " : "") + em.v.toFixed(1) + "%", FC_GOLD, 1, true) + labs; }
-  if (M.spfNow.length) { s += line(M.spfNow, SPF_HEX, 1, 2.2, "2 3", M.spfJoin ? [tx, ty] : null); var es = M.spfNow[M.spfNow.length - 1]; labs = tag(X(qMid(es.q)), Y(es.v), "Forecasters " + fcV(M.spfNew.vintage) + ": " + es.v.toFixed(2) + "%", SPF_HEX, 1, true) + labs; }
+  if (M.mba.length) s += line(M.mba, FC_GOLD, 1, 2.2, "6 4", M.mbaJoin ? [tx, ty] : null);
+  if (M.spfNow.length) s += line(M.spfNow, SPF_HEX, 1, 2.2, "2 3", M.spfJoin ? [tx, ty] : null);
+  // just the value at each newest round's end dot, placed off every line; the line above the
+  // chart, the legend and the tables name them
+  var pts = function (q, from) { return (from ? [from] : []).concat(q.map(function (x) { return [X(qMid(x.q)), Y(x.v)]; })); };
+  var drawn = [M.act.map(function (p) { return [X(p[0]), Y(p[1])]; })]
+    .concat(M.mbaOld.map(function (o) { return { p: pts(o.q), w: 0.2 }; })).concat(M.spfOld.map(function (o) { return { p: pts(o.q), w: 0.2 }; }))
+    .concat([pts(M.mba, M.mbaJoin ? [tx, ty] : null), pts(M.spfNow, M.spfJoin ? [tx, ty] : null)]);
+  var taken = [[tx - 40, m.t, tx - 2, m.t + 12]], PL = [m.l, w - m.r, m.t, h - m.b];
+  [[M.mba, FC_GOLD, 1], [M.spfNow, SPF_HEX, 2]].forEach(function (r) {
+    if (!r[0].length) return;
+    var e = r[0][r[0].length - 1], t = e.v.toFixed(r[2]) + "%", b = endSpot(X(qMid(e.q)), Y(e.v), t.length * 6.4 + 2, 12, PL, drawn, taken);
+    labs += '<text x="' + b[0].toFixed(1) + '" y="' + (b[3] - 2).toFixed(1) + '" fill="' + r[1] + '" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
+  });
   s += '<circle cx="' + tx + '" cy="' + ty + '" r="4" fill="#64A8FF" stroke="#1C1C1E" stroke-width="1.5"/>';
   sv.innerHTML = s + labs + "</g>";
   var em2 = M.mba.length ? M.mba[M.mba.length - 1] : null, es2 = M.spfNow.length ? M.spfNow[M.spfNow.length - 1] : null;
@@ -3021,7 +3066,7 @@ function renderTenFc() {
     (M.mbaOld.length || M.spfOld.length ? '<span><i class="dash" style="opacity:0.45"></i>Earlier rounds, fainter</span>' : "");
   el("tfcNote").textContent = "Pinch to zoom in time (back to 2015), drag with two fingers to pan, double-tap to reset. Blue: the 10-year Treasury yield (FRED DGS10), monthly averages joined to the latest close. Gold: MBA's Mortgage Finance Forecast for the 10-year, quarterly averages plotted mid-quarter, rounded to 0.1%" +
     (M.mbaOld.length ? "; fainter gold: the forecasts before it (" + M.mbaOld.map(function (o) { return o.name; }).join(", ") + ")" : "") + ". Purple: the median forecast of the Philadelphia Fed's Survey of Professional Forecasters (about 35 forecasters, quarterly), for the survey quarter and the four after" +
-    (M.spfOld.length ? "; fainter purple: the three surveys before it (" + M.spfOld.map(function (o) { return o.vintage; }).join(", ") + ")" : "") + ". A forecast made in the last six weeks is joined to today's yield; an older one starts at its own first quarter, so it doesn't draw a jump at today. Only the newest MBA round and the newest survey are tagged; the tables compare the rounds." + (M.F.spfError && !M.spfNew ? " The forecasters' survey didn't load: " + M.F.spfError + "." : "");
+    (M.spfOld.length ? "; fainter purple: the three surveys before it (" + M.spfOld.map(function (o) { return o.vintage; }).join(", ") + ")" : "") + ". A forecast made in the last six weeks is joined to today's yield; an older one starts at its own first quarter, so it doesn't draw a jump at today. The newest MBA round and the newest survey show their last value at the end of the line; the tables compare the rounds." + (M.F.spfError && !M.spfNew ? " The forecasters' survey didn't load: " + M.F.spfError + "." : "");
 }
 fcZoomable("tfcTouch", "tfcChart", tfcModel, function (v) { TFV = v; }, renderTenFc);
 var mbaWanted = false;
