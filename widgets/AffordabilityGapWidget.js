@@ -192,7 +192,9 @@ function updWV(wv) {
 // ---------- Config ----------
 const US_URL = "https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/hoam/HOAM_US_Affordability_Index.xlsx";
 const METRO_URL = "https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/hoam/HOAM_CBSA_Data.xlsx";
-const DEFAULT_METRO = setting("home_metro", "Austin, TX").split(",")[0].trim(); // the city, as the metro list names it
+const HOME_METRO = setting("home_metro", "Austin, TX");
+const DEFAULT_METRO = HOME_METRO.split(",")[0].trim(); // the city, as the metro list names it
+const DEFAULT_STATE = (HOME_METRO.split(",")[1] || "").trim().toUpperCase(); // its state, so Austin, TX isn't Austin, MN
 const STORE_FILE = "affordability-gap-v1.json";
 const CHECK_HOURS = 12;       // how often to ask the Atlanta Fed for newer files
 const WIDGET_BUDGET_S = 24;   // a widget only gets seconds; past this it uses the saved copy
@@ -839,8 +841,9 @@ function estimateNext(lastModified) {
 async function refresh(withMetros, seconds) {
   let s = readStore();
   const now = Date.now();
-  const due = !s || !s.checkedAt || now - s.checkedAt >= CHECK_HOURS * 3600 * 1000;
-  const metrosDue = withMetros && (!s || !s.metros || !s.metroCheckedAt || now - s.metroCheckedAt >= CHECK_HOURS * 3600 * 1000);
+  // a saved copy read by an older version of the reader is due now, whatever the clock says
+  const due = !s || !s.checkedAt || now - s.checkedAt >= CHECK_HOURS * 3600 * 1000 || s.parseV !== PARSE_V;
+  const metrosDue = withMetros && (!s || !s.metros || !s.metroCheckedAt || now - s.metroCheckedAt >= CHECK_HOURS * 3600 * 1000 || s.metroParseV !== PARSE_V);
   if (!due && !metrosDue) return s;
   const errors = [];
   if (due) {
@@ -1962,6 +1965,9 @@ window.update = function (n) {
   STATE_PATH = (D.states || "").split("|").map(function (r) { return "M" + r.split(" ").join("L") + "Z"; }).join("");
   var ms = D.metros || [], idx = -1, i;
   if (prevName) for (i = 0; i < ms.length; i++) if (ms[i].name === prevName) { idx = i; break; }
+  // home metro: the city and, when given, the state (a metro's states follow its last comma, e.g. "MO-KS")
+  var inState = function (nm) { if (!D.defaultState) return true; var parts = nm.split(","); return parts.length > 1 && parts[parts.length - 1].trim().toUpperCase().split("-").indexOf(D.defaultState) >= 0; };
+  if (idx < 0) for (i = 0; i < ms.length; i++) if (ms[i].name.indexOf(D.defaultMetro) === 0 && inState(ms[i].name)) { idx = i; break; }
   if (idx < 0) for (i = 0; i < ms.length; i++) if (ms[i].name.indexOf(D.defaultMetro) === 0) { idx = i; break; }
   state.metro = idx >= 0 ? idx : 0;
   renderPicker();
@@ -2366,7 +2372,7 @@ function pagePayload(s, progress) {
     metros: s.metros || [],
     dots: mapDots(s.metros || []),
     states: STATES, mapW: MAP_W, mapH: MAP_H,
-    defaultMetro: DEFAULT_METRO,
+    defaultMetro: DEFAULT_METRO, defaultState: DEFAULT_STATE,
     next: s.next || null,
     usModified: day(s.usModified),
     metroModified: day(s.metroModified),

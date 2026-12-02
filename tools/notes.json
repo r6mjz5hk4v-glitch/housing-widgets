@@ -358,6 +358,10 @@
  "AffordabilityGapWidget.js": [
   {
     "d": "2026-12-01",
+    "t": "Fixes: your home metro now matches by state too (Austin, TX, not Austin, MN), and the cost breakdown fills in on the next open instead of waiting up to 12 hours."
+  },
+  {
+    "d": "2026-12-01",
     "t": "New section, What it costs each month: the monthly cost of owning the median home split into principal & interest, property tax, insurance and PMI, for the U.S. or your metro, plus a matching PDF slide. If the Atlanta Fed file doesn't include those pieces, it says so and lists what the file has. The first open after updating downloads the files again once."
   },
   {
