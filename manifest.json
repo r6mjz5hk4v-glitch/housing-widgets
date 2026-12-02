@@ -296,8 +296,12 @@
     "metro"
    ],
    "sig": "// Housing Affordability Gap for Scriptable",
-   "hash": "6fa21a9d",
+   "hash": "c71312ea",
    "notes": [
+    {
+     "d": "2026-12-01",
+     "t": "New section, What it costs each month: the monthly cost of owning the median home split into principal & interest, property tax, insurance and PMI, for the U.S. or your metro, plus a matching PDF slide. If the Atlanta Fed file doesn't include those pieces, it says so and lists what the file has. The first open after updating downloads the files again once."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -305,10 +309,6 @@
     {
      "d": "2026-11-19",
      "t": "Double-tap to reset now waits until your finger lifts, so tapping a chart and then pinching right away no longer snaps the zoom back."
-    },
-    {
-     "d": "2026-11-18",
-     "t": "No more false Update ready right after installing: it double-checks GitHub before showing the notice."
     }
    ]
   },

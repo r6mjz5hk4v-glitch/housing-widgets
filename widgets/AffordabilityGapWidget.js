@@ -199,6 +199,9 @@ const WIDGET_BUDGET_S = 24;   // a widget only gets seconds; past this it uses t
 const MAX_MB = 45;            // skip files bigger than this (a phone can't unpack them)
 const WIDGET_YEARS = 5;       // the widget's mini chart
 const PREVIEW_WIDGET_IN_APP = false;
+// bumped when the reader learns to pull more out of the files: a saved copy read by an older
+// version is downloaded again once, even if the Atlanta Fed hasn't changed the file (2: cost pieces)
+const PARSE_V = 2;
 
 const NEED_HEX = "#5B8DEF";   // income needed (the chart's blue)
 const EARN_HEX = "#D1D1D6";   // median household income
@@ -539,25 +542,41 @@ async function hoamParse(b64, mode) {
     if ((/index/i.test(h) || /^\s*affordability\s*$/i.test(h)) && !/change|chg/i.test(h)) return "idx";
     return null;
   }
+  // the monthly cost pieces of owning the median home, in dollars (never rates or shares)
+  function classifyCost(h) {
+    h = String(h == null ? "" : h).replace(/_/g, " ");
+    if (!h.trim() || /rate|%|percent|pct|share|ratio|index|change|chg|income|growth/i.test(h)) return null;
+    if (/principal|p\s*&\s*i\b|p\s*and\s*i\b|\bp&i\b/i.test(h)) return "pi";
+    if (/\bpmi\b|private mortgage|mortgage insurance/i.test(h)) return "pmi";
+    if (/insur/i.test(h)) return "ins";
+    if (/tax/i.test(h)) return "tax";
+    if (/total/i.test(h) && /cost|payment/i.test(h)) return "cost";
+    return null;
+  }
+  function classifyAny(h) { return classify(h) || classifyCost(h); }
+  // cost pieces whose column (or sheet) says they're yearly dollars
+  var ANN = {}, annual = function (t) { return /annual|yearly|per year|\/ ?yr\b|\byr\b/i.test(String(t || "")); };
+  function markAnn(measure, text) { if (measure && /^(pi|tax|ins|pmi|cost)$/.test(measure) && annual(text)) ANN[measure] = 1; }
   var isUS = function (n) { return /^(u\.?s\.?a?\.?|us|usa|united states|national|nation|total)$/i.test(String(n).trim()) || /united states/i.test(String(n)); };
   var REG = /cbsa|metro|msa|region|area|geograph|market|name|county|city/i;
   var R = {}, diag = [];
   function put(region, measure, month, v) {
     if (!region || !measure || !month || typeof v !== "number" || !isFinite(v)) return;
-    var r = R[region] = R[region] || { need: {}, earn: {}, idx: {}, diff: {}, pdiff: {}, share: {} };
+    var r = R[region] = R[region] || { need: {}, earn: {}, idx: {}, diff: {}, pdiff: {}, share: {}, pi: {}, tax: {}, ins: {}, pmi: {}, cost: {} };
     r[measure][month] = v;
   }
   sheets.forEach(function (sh) {
     var rows = sh.rows, H = -1, wide = false;
     for (var h = 0; h < Math.min(25, rows.length); h++) {
-      var r = rows[h] || [], dates = 0, hits = 0;
-      for (var j = 0; j < r.length; j++) { if (r[j] == null) continue; if (toMonth(r[j])) dates++; if (typeof r[j] === "string" && classify(r[j])) hits++; }
+      var r = rows[h] || [], dates = 0, hits = 0, costHits = 0;
+      for (var j = 0; j < r.length; j++) { if (r[j] == null) continue; if (toMonth(r[j])) dates++; if (typeof r[j] === "string") { if (classify(r[j])) hits++; else if (classifyCost(r[j])) costHits++; } }
       if (dates >= 12) { H = h; wide = true; break; }
-      if (hits >= 1 && H < 0) H = h;
+      // a header row: any of the income columns, or at least two cost pieces (one could be a title)
+      if ((hits >= 1 || costHits >= 2) && H < 0) H = h;
     }
     var head = (rows[H] || []).map(function (x) { return x == null ? "" : String(x); });
     var shown = H >= 0 ? head : (rows.filter(function (x) { return x && x.length; })[0] || []).map(function (x) { return x == null ? "" : String(x); });
-    diag.push(sh.name + ": " + (H < 0 ? "no matching header; first row: " : "") + shown.filter(Boolean).slice(0, 8).join(" | "));
+    diag.push(sh.name + ": " + (H < 0 ? "no matching header; first row: " : "") + shown.filter(Boolean).slice(0, 30).join(" | "));
     if (H < 0) return;
     if (wide) {
       var dateCols = [], labelCol = -1, regCol = -1;
@@ -568,11 +587,13 @@ async function hoamParse(b64, mode) {
         else if (head[j2] && REG.test(head[j2]) && regCol < 0) regCol = j2;
       }
       if (labelCol < 0) labelCol = regCol >= 0 ? regCol : 0;
-      var sheetMeasure = classify(sh.name) || classify(rows.slice(0, H).map(function (x) { return (x || []).join(" "); }).join(" "));
+      var sheetMeasure = classifyAny(sh.name) || classify(rows.slice(0, H).map(function (x) { return (x || []).join(" "); }).join(" "));
+      markAnn(sheetMeasure, sh.name);
       for (var r2 = H + 1; r2 < rows.length; r2++) {
         var row = rows[r2];
         if (!row || row[labelCol] == null) continue;
-        var label = String(row[labelCol]).trim(), rowMeasure = classify(label);
+        var label = String(row[labelCol]).trim(), rowMeasure = classifyAny(label);
+        markAnn(rowMeasure, label);
         var region = rowMeasure ? "U.S." : label, measure = rowMeasure || sheetMeasure || (mode === "metro" ? "idx" : null);
         dateCols.forEach(function (dc) { put(region, measure, dc[1], row[dc[0]]); });
       }
@@ -581,8 +602,8 @@ async function hoamParse(b64, mode) {
     // long: one row per month (and per region)
     var dateCol = -1, regionCol = -1, nameCol = -1, measures = [];
     head.forEach(function (x, j) {
-      var cl = classify(x);
-      if (cl) measures.push([j, cl]);
+      var cl = classifyAny(x);
+      if (cl) { measures.push([j, cl]); markAnn(cl, x); }
       else if (dateCol < 0 && /^(date|month|period|time|year.?month|as of)/i.test(x.trim())) dateCol = j;
       else if (nameCol < 0 && /name|title/i.test(x)) nameCol = j;
       else if (regionCol < 0 && REG.test(x)) regionCol = j;
@@ -669,6 +690,48 @@ async function hoamParse(b64, mode) {
     Object.keys(A).forEach(function (m) { r.earn[m] = A[m]; r.need[m] = Q[m]; });
     return "worked out from the file's dollar and percent gap (percent of " + base + " income" + (sign < 0 ? ", gap signed actual minus qualifying" : "") + ")";
   }
+  // The monthly cost of owning the median home, split into its pieces: only when the file
+  // gives principal & interest and at least one other piece. Annual dollars are put on a
+  // monthly basis; the total is the sum of the pieces, checked against the file's own total.
+  // Monthly or yearly dollars, per piece, for the whole file: the column name decides when it
+  // says "annual"; otherwise size does (the median home's principal & interest has never been
+  // near $6,000 a month across all areas, and tax, insurance or PMI are never near a month's P&I).
+  var SC = null;
+  function scales() {
+    if (SC) return SC;
+    var med = function (k) {
+      var a = [];
+      Object.keys(R).forEach(function (n) { var o = R[n][k]; Object.keys(o).forEach(function (m) { if (o[m] > 0) a.push(o[m]); }); });
+      a.sort(function (x, y) { return x - y; });
+      return a.length ? a[Math.floor(a.length / 2)] : 0;
+    };
+    SC = {};
+    SC.pi = ANN.pi || med("pi") > 6000 ? 1 / 12 : 1;
+    var piM = med("pi") * SC.pi;
+    SC.tax = ANN.tax || (piM > 0 && med("tax") > 1.5 * piM) ? 1 / 12 : 1;
+    SC.ins = ANN.ins || (piM > 0 && med("ins") > 0.5 * piM) ? 1 / 12 : 1;
+    SC.pmi = ANN.pmi || (piM > 0 && med("pmi") > 0.5 * piM) ? 1 / 12 : 1;
+    SC.cost = ANN.cost || med("cost") > 9000 ? 1 / 12 : 1;
+    return SC;
+  }
+  function costOf(r, months) {
+    var cnt = function (o) { return Object.keys(o).length; };
+    if (cnt(r.pi) < 12 || !(cnt(r.tax) || cnt(r.ins) || cnt(r.pmi))) return null;
+    var sc = scales();
+    var ks = ["pi", "tax", "ins", "pmi"].filter(function (k) { return cnt(r[k]); });
+    var cm = {};
+    ks.forEach(function (k) { Object.keys(r[k]).forEach(function (m) { cm[m] = 1; }); });
+    var ms = Object.keys(cm).sort();
+    var out = { months: ms, pieces: ks, warn: null, yearly: ks.filter(function (k) { return sc[k] !== 1; }) };
+    ks.forEach(function (k) { out[k] = ms.map(function (m) { var v = r[k][m]; return v == null ? null : Math.round(v * sc[k]); }); });
+    if (cnt(r.cost)) {
+      var off = [], f = sc.cost;
+      ms.forEach(function (m, i) { var t = r.cost[m]; if (t == null) return; var sum = 0; ks.forEach(function (k) { sum += out[k][i] || 0; }); if (t * f > 0) off.push(Math.abs(sum / (t * f) - 1)); });
+      off.sort(function (x, y) { return x - y; });
+      if (off.length && off[Math.floor(off.length / 2)] > 0.05) out.warn = "the pieces don't add up to the file's own total (off by about " + Math.round(off[Math.floor(off.length / 2)] * 100) + "%)";
+    }
+    return out;
+  }
   function pack(name, r) {
     var how = derive(r);
     var ms = {};
@@ -697,7 +760,7 @@ async function hoamParse(b64, mode) {
       return null;
     });
     var any = function (a) { return a.some(function (x) { return x != null; }) ? a : null; };
-    return { name: name, months: months, need: col("need"), earn: col("earn"), idx: col("idx", true), share: any(share), gap: any(gap), scaled: f, derived: how };
+    return { name: name, months: months, need: col("need"), earn: col("earn"), idx: col("idx", true), share: any(share), gap: any(gap), scaled: f, derived: how, cost: costOf(r, months) };
   }
   var names = Object.keys(R);
   if (mode === "us") {
@@ -784,10 +847,10 @@ async function refresh(withMetros, seconds) {
     try {
       const h = await headInfo(US_URL);
       if (h.status && h.status !== 200) throw new Error(`the Atlanta Fed answered ${h.status}`);
-      if (!s || !h.lm || h.lm !== s.usModified) {
+      if (!s || !h.lm || h.lm !== s.usModified || s.parseV !== PARSE_V) {
         const z = await fetchWorkbook(US_URL, "us", Math.max(12, seconds - 4));
         if (!s || lastOf(z.us.months) >= lastOf(s.us.months)) {
-          s = { ...(s || {}), us: z.us, usModified: h.lm || z.lastModified, diag: z.diag };
+          s = { ...(s || {}), us: z.us, usModified: h.lm || z.lastModified, diag: z.diag, parseV: PARSE_V };
         }
       }
       s.checkedAt = now;
@@ -806,13 +869,14 @@ async function refresh(withMetros, seconds) {
       const h = await headInfo(METRO_URL);
       if (h.status && h.status !== 200) throw new Error(`the Atlanta Fed answered ${h.status}`);
       if (h.size > MAX_MB * 1e6) throw new Error(`the metro file is too big for a phone (${Math.round(h.size / 1e6)} MB)`);
-      if (!s.metros || !h.lm || h.lm !== s.metroModified) {
+      if (!s.metros || !h.lm || h.lm !== s.metroModified || s.metroParseV !== PARSE_V) {
         const z = await fetchWorkbook(METRO_URL, "metro", Math.max(20, seconds));
         const newest = (ms) => (ms || []).reduce((a, m) => (lastOf(m.months) > a ? lastOf(m.months) : a), "");
         if (!s.metros || newest(z.metros) >= newest(s.metros)) {
           s.metros = z.metros;
           s.metroModified = h.lm || z.lastModified;
           s.metroDiag = z.diag;
+          s.metroParseV = PARSE_V;
         }
       }
       s.metroCheckedAt = now;
@@ -1416,6 +1480,8 @@ const PAGE_HTML = `<!DOCTYPE html>
   svg.map { display:block; width:100%; height:auto; }
   .scale { display:flex; align-items:center; gap:8px; font-size:11px; color:var(--gray); margin:6px 0 2px; }
   .scale .bar { flex:1; height:8px; border-radius:4px; }
+  .legend i.sq { width:10px; height:10px; border-radius:2px; }
+  .warn { color:#FF9F0A; }
 </style>
 </head>
 <body>
@@ -1454,6 +1520,14 @@ const PAGE_HTML = `<!DOCTYPE html>
     <div class="ro" id="ro3"></div>
     <div class="wrap"><svg class="chart short" id="c3"></svg><div class="touch" id="t3"></div></div>
     <div class="legend" id="mlegend"><span><i style="background:#FF453A"></i>Metro gap (red = short, green = cushion)</span><span><i style="background:#FFFFFF"></i>U.S. gap</span></div>
+  </div>
+  <div id="costblock">
+    <div class="h2">What it costs each month</div>
+    <div class="regions" id="costArea"></div>
+    <div class="ro" id="ro4"></div>
+    <div class="wrap" id="c4wrap"><svg class="chart" id="c4"></svg><div class="touch" id="t4"></div></div>
+    <div class="legend" id="clegend"></div>
+    <div class="hint" id="cnote"></div>
   </div>
 </div>
 <div class="note" id="note"></div>
@@ -1585,6 +1659,82 @@ function gapMap(mp) {
   return g;
 }
 var usGap = {};
+// ---------- What it costs each month: the pieces, stacked ----------
+var COST_C = { pi: "#5B8DEF", tax: "#FF9F0A", ins: "#BF5AF2", pmi: "#64D2FF" };
+var COST_N = { pi: "Principal & interest", tax: "Property tax", ins: "Homeowner’s insurance", pmi: "PMI" };
+var COST_S = { pi: "P&I", tax: "Tax", ins: "Insurance", pmi: "PMI" };
+var USC = null, MTC = null, costArea = null; // costArea: "us" or "metro"; null = the metro when it has the pieces
+function costMaps(r) {
+  if (!r || !r.cost) return null;
+  var c = r.cost, out = { pieces: c.pieces, tot: {}, warn: c.warn || null, yearly: c.yearly || [] };
+  c.pieces.forEach(function (k) { out[k] = {}; });
+  c.months.forEach(function (m, i) {
+    var t = 0;
+    c.pieces.forEach(function (k) { var v = c[k][i]; if (v != null) { out[k][m] = v; t += v; } });
+    if (c.pi[i] != null) out.tot[m] = t;
+  });
+  return out;
+}
+function costWhich() {
+  var a = costArea || (MTC ? "metro" : "us");
+  if (a === "metro" && !MT) a = "us";
+  return a;
+}
+function drawCost(svg, C) {
+  var F = frame(svg, [C.tot], function (v) { return "$" + Math.round(v).toLocaleString("en-US"); }, { zero: true });
+  if (!F) { svg.innerHTML = ""; return; }
+  var s = F.head, below = {};
+  C.pieces.forEach(function (k) {
+    var mp = C[k], d = "", run = [];
+    var flush = function () {
+      if (run.length) {
+        d += run.map(function (q, j) { return (j ? "L" : "M") + q.x + "," + q.y1; }).join("") +
+          run.slice().reverse().map(function (q) { return "L" + q.x + "," + q.y0; }).join("") + "Z";
+      }
+      run = [];
+    };
+    for (var i = view.a; i <= view.b; i++) {
+      var m = TL[i];
+      if (C.tot[m] == null) { flush(); continue; }
+      var b0 = below[m] || 0, v = mp[m] || 0;
+      run.push({ x: (F.X(i) + F.bw / 2).toFixed(1), y0: F.Y(b0).toFixed(1), y1: F.Y(b0 + v).toFixed(1) });
+      below[m] = b0 + v;
+    }
+    flush();
+    s += '<path d="' + d + '" fill="' + COST_C[k] + '" fill-opacity="0.85" stroke="none"/>';
+  });
+  s += linePath(F, C.tot, "#FFFFFF", 1.3);
+  svg.innerHTML = s + cursorLine(F);
+}
+function costMissing(which) {
+  var r = which === "us" ? D.us : (D.metros || [])[state.metro], dg = which === "us" ? D.diag : D.metroDiag;
+  if (r && !("cost" in r)) return "The cost pieces are read from the Atlanta Fed files on the next download; this fills in once that finishes.";
+  return "The Atlanta Fed " + (which === "us" ? "U.S." : "metro") + " file doesn’t break the monthly cost into its pieces, so there’s nothing to chart here." +
+    (dg && dg.length ? " What the file has: " + dg.join(" ; ") : "");
+}
+function renderCost() {
+  var which = costWhich(), C = which === "us" ? USC : MTC, name = which === "us" ? "U.S." : MTNAME;
+  var chips = [["us", "U.S."]];
+  if (MT) chips.push(["metro", MTNAME]);
+  el("costArea").innerHTML = chips.map(function (c) { return '<button data-k="' + c[0] + '" class="' + (c[0] === which ? "on" : "") + '">' + esc(c[1]) + "</button>"; }).join("");
+  var bs = el("costArea").querySelectorAll("button");
+  for (var i = 0; i < bs.length; i++) bs[i].onclick = function () { costArea = this.getAttribute("data-k"); renderCost(); };
+  el("c4wrap").style.display = C ? "" : "none";
+  el("clegend").style.display = C ? "" : "none";
+  if (!C) { el("ro4").textContent = ""; el("c4").innerHTML = ""; el("cnote").textContent = costMissing(which); return; }
+  drawCost(el("c4"), C);
+  var m = curMonth(), t = C.tot[m];
+  el("ro4").innerHTML = t == null ? mLong(m) + " · " + esc(name) + " · no data" :
+    mLong(m) + " · " + esc(name) + " <b>" + usd(t) + "/mo</b>" + C.pieces.map(function (k) {
+      var v = C[k][m];
+      return v == null ? "" : ' · <span style="color:' + COST_C[k] + '">' + esc(COST_S[k]) + " " + usd(v) + " (" + Math.round(v / t * 100) + "%)</span>";
+    }).join("");
+  el("clegend").innerHTML = C.pieces.slice().reverse().map(function (k) { return '<span><i class="sq" style="background:' + COST_C[k] + '"></i>' + esc(COST_N[k]) + "</span>"; }).join("");
+  var yr = C.yearly.map(function (k) { return COST_N[k].toLowerCase(); });
+  el("cnote").innerHTML = "The monthly cost of owning the median-priced home with 10% down, stacked: principal & interest on a 30-year fixed loan at the Freddie Mac rate, property tax, homeowner’s insurance, and private mortgage insurance (PMI, required with under 20% down). White line = the total. Atlanta Fed figures, not recalculated here." +
+    (yr.length ? " The file gives " + esc(yr.join(", ")) + " as yearly amounts; shown here per month (÷ 12)." : "") +
+    (C.warn ? ' <span class="warn">Check: ' + esc(C.warn) + ".</span>" : "");
+}
 function curMonth() { var k = state.cursor != null ? state.cursor : view.b; return TL[Math.max(0, Math.min(TL.length - 1, k))]; }
 function readouts() {
   var m = curMonth();
@@ -1683,6 +1833,7 @@ function renderCharts() {
   if (MT) drawGap(el("c3"), MT.gap, usGap); else el("c3").innerHTML = "";
   renderMap();
   readouts();
+  renderCost();
 }
 function renderPicker() {
   el("pick").innerHTML = (D.metros || []).map(function (m, i) { return '<option value="' + i + '"' + (i === state.metro ? " selected" : "") + ">" + esc(m.name) + "</option>"; }).join("");
@@ -1701,6 +1852,7 @@ function renderAll() {
   var mt = (D.metros || [])[state.metro];
   MT = mt ? maps(mt) : null;
   MTNAME = mt ? mt.name.split(",")[0].split("-")[0].trim() : "";
+  USC = costMaps(D.us); MTC = costMaps(mt);
   el("pick").style.display = (D.metros || []).length ? "" : "none";
   el("mnote").textContent = !D.metros || !D.metros.length ? (D.metroError ? "Metro data didn’t load: " + D.metroError : "Metro data loads the first time the full screen checks for updates.") : "";
   el("mlegend").style.display = MT ? "" : "none";
@@ -1774,7 +1926,7 @@ function onUp(svgId, e) {
   if (n < 2) pinch = null;
   if (n === 0) { if (tapDown && !pinchLock && e.type !== "pointercancel" && Date.now() - tapDown.t < 450 && Math.abs(e.clientX - tapDown.x) < 30) { lastTap = null; touched = false; state.cursor = null; resetView(); renderCharts(); } tapDown = null; if (!pinchLock) scrub(null); pinchLock = false; }
 }
-["1", "2", "3"].forEach(function (k) {
+["1", "2", "3", "4"].forEach(function (k) {
   var layer = el("t" + k), id = "c" + k;
   layer.addEventListener("pointerdown", function (e) { onDown(id, e); });
   layer.addEventListener("pointermove", function (e) { onMove(id, e); });
@@ -1841,7 +1993,9 @@ window.printPdf = function (jsPDF, fonts) {
   var last = lastIn(function (m) { return US.need[m] != null && US.earn[m] != null; });
   if (!last) throw new Error("no data in the months shown");
   var mt = (D.metros || [])[state.metro], mtLast = MT ? lastIn(function (m) { return MT.gap[m] != null; }) : null;
-  var pages = mt && mtLast ? 3 : 2;
+  var cl = function (C) { return C ? lastIn(function (m) { return C.tot[m] != null; }) : null; };
+  var cU = cl(USC) ? USC : null, cM = MT && cl(MTC) ? MTC : null;
+  var pages = (mt && mtLast ? 3 : 2) + (cU || cM ? 1 : 0);
 
   function headline(text) {
     var size = 21, lines;
@@ -1919,7 +2073,7 @@ window.printPdf = function (jsPDF, fonts) {
       if (it.box) {
         doc.setFillColor(REDC[0], REDC[1], REDC[2]); doc.rect(x, y - 7, 7, 8, "F");
         doc.setFillColor(GRNC[0], GRNC[1], GRNC[2]); doc.rect(x + 8, y - 7, 7, 8, "F");
-      } else { doc.setLineWidth(it.lw || 2); doc.setDrawColor(it.c[0], it.c[1], it.c[2]); doc.line(x, y - 3, x + 16, y - 3); }
+      } else if (it.fill) { doc.setFillColor(it.fill[0], it.fill[1], it.fill[2]); doc.rect(x + 3, y - 8, 10, 9, "F"); } else { doc.setLineWidth(it.lw || 2); doc.setDrawColor(it.c[0], it.c[1], it.c[2]); doc.line(x, y - 3, x + 16, y - 3); }
       font(false, 9, INK); doc.text(it.t, x + 22, y);
       x += 22 + it.w + 26;
     });
@@ -1979,7 +2133,7 @@ window.printPdf = function (jsPDF, fonts) {
   banner(2, derivedNote);
 
   // ---- 3. Metro vs U.S.: the map on the left, the metro's gap chart on the right ----
-  if (pages === 3) {
+  if (mt && mtLast) {
     doc.addPage([W, H], "landscape");
     var mg = MT.gap[mtLast], ug = usGap[mtLast], diff = Math.round((mg - (ug == null ? mg : ug)) * 100), nm = MTNAME;
     var vs = ug == null ? "" : Math.abs(diff) < 1 ? ", in Line With the U.S." : ", " + Math.abs(diff) + " Points " + (diff > 0 ? "Worse" : "Better") + " Than the U.S.";
@@ -2059,6 +2213,71 @@ window.printPdf = function (jsPDF, fonts) {
     endLabels(F, ends);
     legend(F, [{ t: nm + " gap", box: true }, { t: "U.S. gap", c: DARK, lw: 1.8 }], cxR);
     banner(3, " Metro gap = housing cost share of median household income / 30% - 1, from the HOAM metro file. Map: the big metros, sized by market size.");
+  }
+
+  // ---- last. What it costs to own the median home: the U.S. and the metro, side by side, on one scale ----
+  if (cU || cM) {
+    doc.addPage([W, H], "landscape");
+    var PCOL = { pi: BLUE, tax: [232, 140, 20], ins: [150, 80, 200], pmi: [60, 170, 212] };
+    var PNAME = { pi: "Principal & interest", tax: "Property tax", ins: "Homeowner's insurance", pmi: "PMI" };
+    var HW = { tax: "Tax", ins: "Insurance", pmi: "PMI" };
+    var panels = [];
+    if (cU) panels.push({ C: cU, nm: "U.S.", full: "United States" });
+    if (cM) panels.push({ C: cM, nm: MTNAME, full: mt.name });
+    panels.forEach(function (P) { P.m = cl(P.C); P.t = P.C.tot[P.m]; P.other = 1 - (P.C.pi[P.m] || 0) / P.t; });
+    var rest = [], seenK = {};
+    panels.forEach(function (P) { P.C.pieces.forEach(function (k) { if (k !== "pi" && !seenK[k]) { seenK[k] = 1; rest.push(HW[k]); } }); });
+    var restTxt = rest.length > 1 ? rest.slice(0, -1).join(", ") + " and " + rest[rest.length - 1] : rest[0];
+    var verb = rest.length > 1 ? " Are " : " Is ";
+    var p0 = panels[0];
+    top = headline(panels.length === 2
+      ? "Owning the Median Home Costs " + usd(p0.t) + " a Month in the U.S. and " + usd(panels[1].t) + " in " + MTNAME + "; " + restTxt + verb + Math.round(p0.other * 100) + "% and " + Math.round(panels[1].other * 100) + "% of It"
+      : (p0.nm === "U.S." ? "The Median U.S. Home" : p0.nm + "'s Median Home") + " Costs " + usd(p0.t) + " a Month to Own; " + Math.round(p0.other * 100) + "% Is " + restTxt);
+    var boxes = panels.length === 2 ? [[72, W / 2 - 58], [W / 2 + 62, W - 62]] : [[76, W - 110]];
+    var allTot = panels.map(function (P) { return P.C.tot; }), fmtD = function (v) { return "$" + Math.round(v).toLocaleString("en-US"); };
+    var lastF = null;
+    panels.forEach(function (P, pi) {
+      var bL = boxes[pi][0], bR = boxes[pi][1], cx = (bL + bR) / 2;
+      titles(top, (P.nm === "U.S." ? "U.S." : P.nm) + " Monthly Cost of the Median-Priced Home", (P.full.length > 40 ? P.nm : P.full) + " · " + mLong(TL[a]) + " to " + mLong(P.m), cx);
+      var Fp = frame(top, allTot, fmtD, true, bL, bR);
+      var base = {};
+      P.C.pieces.forEach(function (k) {
+        var c = PCOL[k], run = [];
+        var flush = function () {
+          if (run.length > 1) {
+            var pts = run.map(function (q) { return [q.x, q.y1]; }).concat(run.slice().reverse().map(function (q) { return [q.x, q.y0]; }));
+            var rel = [];
+            for (var j = 1; j < pts.length; j++) rel.push([pts[j][0] - pts[j - 1][0], pts[j][1] - pts[j - 1][1]]);
+            doc.setFillColor(c[0], c[1], c[2]);
+            doc.lines(rel, pts[0][0], pts[0][1], [1, 1], "F", true);
+          }
+          run = [];
+        };
+        for (var i = a; i <= b; i++) {
+          var m = TL[i];
+          if (P.C.tot[m] == null) { flush(); continue; }
+          var b0 = base[m] || 0, v = P.C[k][m] || 0;
+          run.push({ x: Fp.X(i), y0: Fp.Y(b0), y1: Fp.Y(b0 + v) });
+          base[m] = b0 + v;
+        }
+        flush();
+      });
+      series(Fp, P.C.tot, INK, 1);
+      // the newest month: the total on top, each piece beside its band
+      var ends = [{ y: Fp.Y(P.t), t: usd(P.t), c: INK }], acc = 0;
+      P.C.pieces.forEach(function (k) { var v = P.C[k][P.m]; if (v == null) return; ends.push({ y: Fp.Y(acc + v / 2), t: usd(v), c: PCOL[k] }); acc += v; });
+      endLabels(Fp, ends);
+      lastF = Fp;
+    });
+    var keys = [];
+    ["pi", "tax", "ins", "pmi"].forEach(function (k) { if (seenK[k] || k === "pi") keys.push({ t: PNAME[k], fill: PCOL[k] }); });
+    keys.push({ t: "Total", c: INK, lw: 1 });
+    legend(lastF, keys, W / 2);
+    var yrs = [];
+    panels.forEach(function (P) { P.C.yearly.forEach(function (k) { if (yrs.indexOf(PNAME[k].toLowerCase()) < 0) yrs.push(PNAME[k].toLowerCase()); }); });
+    var warns = panels.filter(function (P) { return P.C.warn; }).map(function (P) { return P.nm + ": " + P.C.warn; });
+    banner(pages, " Monthly cost = principal & interest (30-year fixed, 10% down) + property tax + homeowner's insurance + PMI, as the HOAM gives them." +
+      (yrs.length ? " The file gives " + yrs.join(", ") + " per year; shown per month." : "") + (warns.length ? " Check: " + warns.join("; ") + "." : ""));
   }
   return doc;
 };
@@ -2152,6 +2371,7 @@ function pagePayload(s, progress) {
     usModified: day(s.usModified),
     metroModified: day(s.metroModified),
     metroError: s.metroError || null,
+    diag: s.diag || [], metroDiag: s.metroDiag || [],
     progress: progress || "",
   };
 }
