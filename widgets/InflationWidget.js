@@ -1011,8 +1011,8 @@ function onOrBefore(by, day) { let best = null; for (const k of Object.keys(by))
 async function getFedOdds(s) {
   s = s || LIVE_S || readStore();
   const kept = s.fedodds;
-  // (odds saved by an older version, without the daily history, count as out of date)
-  if (!FRED_FORCE && kept && kept.at && Date.now() - kept.at < ODDS_EVERY_H * 3600e3 && !kept.err && kept.hist) return kept;
+  // (odds saved by an older version, without the daily history for every meeting, count as out of date)
+  if (!FRED_FORCE && kept && kept.at && Date.now() - kept.at < ODDS_EVERY_H * 3600e3 && !kept.err && kept.hist && kept.hist.meetings) return kept;
   const F = s.fedcal;
   if (!F || !F.meetings || !F.meetings.length) throw new Error("needs the Fed's meeting calendar first (it loads with this view)");
   const today = todayCT();
@@ -1060,10 +1060,17 @@ async function getFedOdds(s) {
   const since = meets.filter((d) => d < next && d <= now.day).pop() || addDays(now.day, -45);
   const days = new Set();
   Object.values(closes).forEach((by) => Object.keys(by).forEach((d) => { if (d >= since && d <= now.day) days.add(d); }));
-  const hist = [];
-  [...days].sort().forEach((d) => { const o = asOf(d); const m = o && o.day === d && o.meetings.find((x) => x.date === next); if (m) hist.push({ d, dist: m.dist }); });
+  // every meeting shown, as priced each day: { d, m: { meetingDate: dist } }
+  const shown = now.meetings.slice(0, ODDS_MEETINGS).map((x) => x.date), hist = [];
+  [...days].sort().forEach((d) => {
+    const o = asOf(d);
+    if (!o || o.day !== d) return;
+    const m = {};
+    o.meetings.forEach((x) => { if (shown.includes(x.date)) m[x.date] = x.dist; });
+    if (Object.keys(m).length) hist.push({ d, m });
+  });
   return { at: Date.now(), day: now.day, effr: now.effr, lower: now.lower, upper: now.upper, meetings: now.meetings.slice(0, ODDS_MEETINGS),
-    week: back(7), month: back(30), hist: { since, meeting: next, days: hist }, pxAt: ZQ_PX_AT || null, missing: missing.slice(0, 3), err: null };
+    week: back(7), month: back(30), hist: { since, meetings: shown, days: hist }, pxAt: ZQ_PX_AT || null, missing: missing.slice(0, 3), err: null };
 }
 
 function storePath() { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), STORE_FILE); }
@@ -1688,6 +1695,9 @@ const PAGE_HTML = `<!DOCTYPE html>
   .obr.thin { font-size:10.5px; color:#8E8E93; margin-top:2px; }
   .obr.thin .bar { height:5px; opacity:.4; }
   .oddsPick { font-size:12px; color:#C7C7CC; margin-top:2px; min-height:14px; }
+  .oddsChips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 2px; }
+  .oddsChips span { font-size:12.5px; font-weight:700; color:#C7C7CC; background:#2C2C2E; border-radius:10px; padding:5px 10px; cursor:pointer; }
+  .oddsChips span.on { background:#64D2FF; color:#1C1C1E; }
   .fedRow .when { width:92px; flex:none; color:#E5E5EA; font-weight:600; font-variant-numeric:tabular-nums; }
   .fedRow .when i { display:block; font-style:normal; color:#8E8E93; font-size:10.5px; font-weight:500; }
   .fedRow .what2 { flex:1; color:#E5E5EA; }
@@ -2054,16 +2064,28 @@ function oddsCol(steps) { var a = Math.min(3, Math.abs(steps)); return !steps ? 
 function oddsColP(steps) { var a = Math.min(3, Math.abs(steps)); return !steps ? [130, 130, 136] : steps < 0 ? [[0, 136, 204], [10, 90, 210], [70, 60, 190]][a - 1] : [[214, 120, 0], [200, 72, 10], [150, 45, 0]][a - 1]; }
 // the history: each day's outcomes as moves from today's range, and which outcomes get a line
 // (any that reached 5% on some day)
-function oddsHist(O) {
+// meeting: its date (default the next one); outcomes are the total move from today's range
+var ODDS_MSEL = null; // the meeting picked with the chips or on the expected-rate chart
+function oddsHist(O, meeting) {
   var H = O && O.hist;
-  if (!H || !H.days || H.days.length < 2 || !O.meetings.length || H.meeting !== O.meetings[0].date) return null;
+  if (!H || !H.days || !H.meetings || !O.meetings.length) return null;
+  meeting = meeting || ODDS_MSEL || O.meetings[0].date;
+  if (H.meetings.indexOf(meeting) < 0) meeting = O.meetings[0].date;
   var base = Math.round(O.lower * 100), steps = {};
-  var days = H.days.map(function (r) {
-    var by = {};
-    Object.keys(r.dist).forEach(function (k) { var st = Math.round((+k - base) / 25); by[st] = (by[st] || 0) + r.dist[k]; if (r.dist[k] >= 0.05) steps[st] = 1; });
+  var days = H.days.filter(function (r) { return r.m && r.m[meeting]; }).map(function (r) {
+    var by = {}, dist = r.m[meeting];
+    Object.keys(dist).forEach(function (k) { var st = Math.round((+k - base) / 25); by[st] = (by[st] || 0) + dist[k]; });
+    Object.keys(by).forEach(function (st) { if (by[st] >= 0.05) steps[st] = 1; });
     return { d: r.d, n: Date.parse(r.d + "T12:00:00Z") / 864e5, by: by };
   });
-  return { since: H.since, days: days, steps: Object.keys(steps).map(Number).sort(function (a, b) { return a - b; }) };
+  if (days.length < 2) return null;
+  return { since: H.since, meeting: meeting, base: base, days: days, steps: Object.keys(steps).map(Number).sort(function (a, b) { return a - b; }) };
+}
+// the total move from today's range: "hold", "+¼", "−½", ...
+function oddsTot(steps) {
+  if (!steps) return "hold";
+  var a = Math.abs(steps), q = a % 4, w = Math.floor(a / 4), fr = ["", "¼", "½", "¾"][q];
+  return (steps < 0 ? "−" : "+") + (w ? w + (fr ? fr : "") : fr);
 }
 function oddsSide(dist, lower, side) { var s = 0; oddsList(dist, lower).forEach(function (x) { if (side < 0 ? x.steps < 0 : x.steps > 0) s += x.p; }); return s; }
 function oddsDay(d) { return MON[+d.slice(5, 7) - 1] + " " + (+d.slice(8, 10)); }
@@ -2079,43 +2101,42 @@ function oddsView() {
     sideWeek: O.week ? oddsSide(O.week.dist, O.lower, side) : null, sideMonth: O.month ? oddsSide(O.month.dist, O.lower, side) : null,
     mid0: mid0, lastM: lastM, chg: lastM.mid - mid0 };
 }
-var ODDS_SEL = null; // the meeting picked on the chart (index)
+
 function renderOdds() {
   var V = oddsView(), box = el("odds");
   if (!V) { box.style.display = "none"; return; }
   box.style.display = "";
   var O = V.O, h = '<div class="fedHead"><b>What the market expects from the Fed</b><span>fed funds futures · ' + (O.when || oddsDay(O.day) + " close") + "</span></div>";
-  // the next decision: a bar per outcome
-  h += '<div class="oddsT">Odds for the ' + oddsDay(V.m0.date) + " decision</div>";
-  V.L.filter(function (x) { return x.p >= 0.005; }).forEach(function (x) {
-    var c = oddsCol(x.steps), mv = oddsMove(x.steps);
-    h += '<div class="oo"><div class="ol"><b>' + mv.charAt(0).toUpperCase() + mv.slice(1) + "</b><i>" + oddsRange(x.lo) + '</i></div><div class="ob">' +
-      '<div class="obr"><span class="bar" style="width:' + (x.p * 78).toFixed(1) + "%;background:" + c + '"></span><b style="color:' + c + '">' + oddsPct(x.p) + "</b></div></div></div>";
-  });
-  // how those odds have moved, day by day, since the last meeting
-  var OH = oddsHist(O);
-  if (OH) {
-    h += '<div class="oddsT" style="margin-top:12px">How the odds have moved since ' + oddsDay(OH.since) + '</div><div class="oddsSub">Each outcome’s odds at every day’s close; the hollow circle is ' + (O.when || "today") + '. Hold the chart to read a day.</div>';
-    h += '<div style="position:relative"><svg id="oddsHist" style="display:block;width:100%;height:180px"></svg><div class="touch" id="oddsHistT"></div></div><div class="oddsPick" id="oddsHistPick"></div>';
-  }
+  // how the odds for a chosen meeting have moved, day by day, since the last meeting
+  if (oddsHist(O)) h += '<div class="oddsChips" id="oddsChips"></div><div id="oddsHistBox"></div>';
   // the expected rate after each meeting
-  h += '<div class="oddsT" style="margin-top:12px">Expected Fed rate after each meeting</div><div class="oddsSub">Probability-weighted midpoint of the target range, %. Tap a point for that meeting’s odds.</div>';
-  h += '<svg id="oddsChart" style="display:block;width:100%;height:190px"></svg><div class="oddsPick" id="oddsPick"></div>';
+  h += '<div class="oddsT" style="margin-top:12px">Expected Fed rate after each meeting</div><div class="oddsSub">Probability-weighted midpoint of the target range, %. Tap a point to see how that meeting’s odds have moved.</div>';
+  h += '<svg id="oddsChart" style="display:block;width:100%;height:190px"></svg>';
   h += '<div class="oddsFoot">Worked out from 30-day fed funds futures (CBOT, prices via Yahoo) with the method of CME’s FedWatch, so close to CME’s numbers but not identical. Blue = cuts, gray = hold, orange = hikes. <span class="fedLink" data-open="https://www.cmegroup.com/markets/interest-rates/cme-fedwatch-tool.html">CME FedWatch</span></div>';
   box.innerHTML = h;
   drawOddsChart(V);
-  if (OH) {
-    ODDS_HSEL = null;
-    drawOddsHist(OH);
-    var t = el("oddsHistT"), pick = function (e) {
-      var r = t.getBoundingClientRect(), g = ODDS_HG; if (!g) return;
-      var x = (e.clientX - r.left) * g.W / r.width, best = 0;
-      g.H.days.forEach(function (d, i) { if (Math.abs(g.X(d.n) - x) < Math.abs(g.X(g.H.days[best].n) - x)) best = i; });
-      if (best !== ODDS_HSEL) { ODDS_HSEL = best; drawOddsHist(OH); }
-    };
-    t.addEventListener("pointerdown", pick); t.addEventListener("pointermove", function (e) { if (e.buttons || e.pointerType === "touch") pick(e); });
-  }
+  renderOddsHist(V);
 }
+// the meeting chips, the history chart's title and the chart itself, for the picked meeting
+function renderOddsHist(V) {
+  var box = el("oddsHistBox"), OH = oddsHist(V.O);
+  if (!box || !OH) return;
+  ODDS_MSEL = OH.meeting;
+  el("oddsChips").innerHTML = V.O.hist.meetings.filter(function (d) { return V.O.meetings.some(function (m) { return m.date === d; }); }).map(function (d) { return '<span class="' + (d === OH.meeting ? "on" : "") + '" data-m="' + d + '">' + oddsDay(d) + "</span>"; }).join("");
+  box.innerHTML = '<div class="oddsT" style="margin-top:8px">How the odds for ' + oddsDay(OH.meeting) + " have moved since " + oddsDay(OH.since) + '</div><div class="oddsSub">Where the Fed’s range ends up after that meeting, as the total move from today’s ' + oddsRange(OH.base) + ', at every day’s close; the hollow circles are ' + (V.O.when || "today") + '. Hold the chart to read a day.</div>' +
+    '<div style="position:relative"><svg id="oddsHist" style="display:block;width:100%;height:180px"></svg><div class="touch" id="oddsHistT"></div></div><div class="oddsPick" id="oddsHistPick"></div>';
+  ODDS_HSEL = null;
+  drawOddsHist(OH);
+  var t = el("oddsHistT"), pick = function (e) {
+    var r = t.getBoundingClientRect(), g = ODDS_HG; if (!g) return;
+    var x = (e.clientX - r.left) * g.W / r.width, best = 0;
+    g.H.days.forEach(function (d, i) { if (Math.abs(g.X(d.n) - x) < Math.abs(g.X(g.H.days[best].n) - x)) best = i; });
+    if (best !== ODDS_HSEL) { ODDS_HSEL = best; drawOddsHist(OH); }
+  };
+  t.addEventListener("pointerdown", pick); t.addEventListener("pointermove", function (e) { if (e.buttons || e.pointerType === "touch") pick(e); });
+}
+function pickMeeting(d) { var V = oddsView(); if (!V) return; ODDS_MSEL = d; drawOddsChart(V); renderOddsHist(V); }
+document.addEventListener("click", function (e) { var c = e.target && e.target.closest ? e.target.closest("#oddsChips span[data-m]") : null; if (c) pickMeeting(c.getAttribute("data-m")); });
 var ODDS_HSEL = null, ODDS_HG = null; // the day picked on the history chart; its geometry
 function drawOddsHist(OH) {
   var svg = el("oddsHist");
@@ -2138,7 +2159,7 @@ function drawOddsHist(OH) {
     var last = ds[ds.length - 1], p = last.by[st] || 0;
     s += '<circle cx="' + X(last.n).toFixed(1) + '" cy="' + Y(p).toFixed(1) + '" r="4" fill="#1C1C1E" stroke="' + c + '" stroke-width="2"/>';
     if (sel != null) s += '<circle cx="' + X(ds[sel].n).toFixed(1) + '" cy="' + Y(ds[sel].by[st] || 0).toFixed(1) + '" r="3" fill="' + c + '"/>';
-    ends.push({ y: Y(p), t: oddsPct(p) + " " + oddsMove(st), c: c });
+    ends.push({ y: Y(p), t: oddsPct(p) + " " + oddsTot(st), c: c });
   });
   // today's odds by each line's end, nudged apart
   ends.sort(function (a, b) { return a.y - b.y; });
@@ -2151,7 +2172,7 @@ function drawOddsHist(OH) {
   var pk = el("oddsHistPick");
   if (sel == null) { pk.innerHTML = ""; return; }
   var dd = ds[sel];
-  pk.innerHTML = "<b>" + dayName(dd.d) + ":</b> " + OH.steps.slice().sort(function (a, b) { return (dd.by[b] || 0) - (dd.by[a] || 0); }).map(function (st) { return '<span style="color:' + oddsCol(st) + '">' + oddsPct(dd.by[st] || 0) + "</span> " + oddsMove(st); }).join(" · ");
+  pk.innerHTML = "<b>" + dayName(dd.d) + ":</b> " + OH.steps.slice().sort(function (a, b) { return (dd.by[b] || 0) - (dd.by[a] || 0); }).map(function (st) { return '<span style="color:' + oddsCol(st) + '">' + oddsPct(dd.by[st] || 0) + "</span> " + oddsTot(st) + ' <i style="color:#8E8E93;font-style:normal">(' + oddsRange(OH.base + st * 25) + ")</i>"; }).join(" · ");
 }
 function drawOddsChart(V) {
   var svg = el("oddsChart");
@@ -2170,7 +2191,7 @@ function drawOddsChart(V) {
   s += '<line x1="' + x0 + '" x2="' + x1 + '" y1="' + Y(V.mid0) + '" y2="' + Y(V.mid0) + '" stroke="#8E8E93" stroke-dasharray="4 4"/><text x="' + x1 + '" y="' + (Y(V.mid0) - 5) + '" fill="#8E8E93" font-size="10" text-anchor="end">today ' + V.mid0.toFixed(3) + "</text>";
   s += '<polyline points="' + ms.map(function (m, i) { return X(i).toFixed(1) + "," + Y(m.mid).toFixed(1); }).join(" ") + '" fill="none" stroke="#64D2FF" stroke-width="2.5" stroke-linejoin="round"/>';
   ms.forEach(function (m, i) {
-    var sel = ODDS_SEL === i, below = m.mid <= V.mid0;
+    var sel = ODDS_MSEL === m.date, below = m.mid <= V.mid0;
     if (sel) s += '<line x1="' + X(i) + '" x2="' + X(i) + '" y1="' + y0 + '" y2="' + y1 + '" stroke="#64D2FF" stroke-opacity=".35"/>';
     s += '<circle cx="' + X(i) + '" cy="' + Y(m.mid) + '" r="' + (sel ? 5 : 3.2) + '" fill="#64D2FF"/>';
     s += '<text x="' + X(i) + '" y="' + (Y(m.mid) + (below ? 15 : -8)) + '" fill="#64D2FF" font-size="10.5" font-weight="700" text-anchor="' + (i === 0 ? "start" : i === ms.length - 1 ? "end" : "middle") + '">' + m.mid.toFixed(2) + "</text>";
@@ -2181,14 +2202,8 @@ function drawOddsChart(V) {
   svg.onclick = function (e) {
     var r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width, best = 0;
     ms.forEach(function (m, i) { if (Math.abs(X(i) - x) < Math.abs(X(best) - x)) best = i; });
-    ODDS_SEL = ODDS_SEL === best ? null : best;
-    drawOddsChart(V);
+    pickMeeting(ms[best].date);
   };
-  var pick = el("oddsPick");
-  if (ODDS_SEL == null || !ms[ODDS_SEL]) { pick.innerHTML = ""; return; }
-  var m = ms[ODDS_SEL], L = oddsList(m.dist, V.O.lower).filter(function (x) { return x.p >= 0.005; }).sort(function (a, b) { return b.p - a.p; });
-  pick.innerHTML = "<b>" + dayName(m.date) + ":</b> " + L.map(function (x) { return '<span style="color:' + oddsCol(x.steps) + '">' + oddsPct(x.p) + "</span> " + oddsRange(x.lo); }).join(" · ") +
-    '<div class="oddsBar sm">' + oddsList(m.dist, V.O.lower).map(function (x) { return '<i style="width:' + (x.p * 100).toFixed(1) + "%;background:" + oddsCol(x.steps) + '"></i>'; }).join("") + "</div>";
 }
 
 function renderSegs() { Array.prototype.forEach.call(document.querySelectorAll("#segs span[data-r]"), function (s) { s.className = !VIEW && +s.getAttribute("data-r") === PRESET ? "on" : ""; }); }
@@ -2413,29 +2428,19 @@ window.printPdf = function (jsPDF, fonts) {
     dy = headline(hl);
     var CUTC = [0, 119, 200], HOLDC = [130, 130, 136], colOf = oddsColP;
     var pmv = function (st) { var mv = oddsMove(st).replace("¼", "1/4").replace("½", "1/2").replace("¾", "3/4"); return clean(mv); };
-    // left: the next meeting's odds today, then how they've moved day by day since the last meeting
-    var LA = 54, RA = 372, TA = 138 + dy, BA = H - 104;
-    titles(LA, RA, 50 + dy, "Odds for the " + nd + " Decision", "From fed funds futures; target range now " + oddsRange(Math.round(OV.O.lower * 100)));
-    var outs = OV.L.filter(function (x) { return x.p >= 0.005; }), OHp = oddsHist(OV.O);
-    var bandH = OHp ? 24 : Math.min(48, (BA - TA) / Math.max(1, outs.length)), labW = 118, barW = RA - LA - labW - 44;
-    outs.forEach(function (x, k) {
-      var y = TA + k * bandH, c = colOf(x.steps), mv = pmv(x.steps);
-      font(true, 10.5, INK); doc.text(mv.charAt(0).toUpperCase() + mv.slice(1), LA, y + 12);
-      font(false, 8, GRY); doc.text(clean(oddsRange(x.lo)), LA + 62, y + 12);
-      doc.setFillColor(c[0], c[1], c[2]); doc.rect(LA + labW, y + 3, Math.max(1, barW * x.p), 12, "F");
-      font(true, 10.5, c); doc.text(oddsPct(x.p), LA + labW + barW * x.p + 5, y + 13);
-    });
+    // left: how the odds for the meeting picked in the app (the next one if none) have moved since the last meeting
+    var LA = 54, RA = 372, TA = 138 + dy, BA = H - 104, OHp = oddsHist(OV.O);
     if (OHp) {
-      var hT = TA + outs.length * bandH + 42, hB = BA, hL = LA + 26, hR = RA - 70, hd = OHp.days, hn0 = hd[0].n, hn1 = hd[hd.length - 1].n;
-      font(true, 10, INK); doc.text(clean("How the Odds Have Moved Since " + oddsDay(OHp.since)), LA, hT - 22);
-      font(false, 7.6, GRY); doc.text(clean("Each outcome's odds at every day's close; the hollow circle is " + (OV.O.when || "today")), LA, hT - 11);
+      var pmv = function (st) { return clean(oddsTot(st).replace("¼", "1/4").replace("½", "1/2").replace("¾", "3/4").replace("−", "-")); };
+      titles(LA, RA, 50 + dy, "How the Odds for " + oddsDay(OHp.meeting) + " Have Moved Since " + oddsDay(OHp.since), "Total move from today's " + oddsRange(OHp.base) + " at each day's close; the hollow circles are " + (OV.O.when || "today"));
+      var hT = TA - 8, hB = BA, hL = LA + 26, hR = RA - 70, hd = OHp.days, hn0 = hd[0].n, hn1 = hd[hd.length - 1].n;
       var HX = function (n) { return hL + (n - hn0) / Math.max(1, hn1 - hn0) * (hR - hL); }, HY = function (p) { return hB - p * (hB - hT); };
       doc.setLineWidth(0.5);
-      [0, 0.5, 1].forEach(function (g) { doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.line(hL, HY(g), hR, HY(g)); font(false, 7.5, GRY); doc.text(Math.round(g * 100) + "%", hL - 4, HY(g) + 2.5, { align: "right" }); });
+      [0, 0.25, 0.5, 0.75, 1].forEach(function (g) { doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.line(hL, HY(g), hR, HY(g)); font(false, 7.5, GRY); doc.text(Math.round(g * 100) + "%", hL - 4, HY(g) + 2.5, { align: "right" }); });
       [0, Math.floor((hd.length - 1) / 2), hd.length - 1].forEach(function (i, k) { font(false, 7.5, GRY); doc.text(clean(oddsDay(hd[i].d)), HX(hd[i].n), hB + 10, { align: k === 0 ? "left" : k === 2 ? "right" : "center" }); });
       var hEnds = [];
       OHp.steps.forEach(function (st) {
-        var c = colOf(st);
+        var c = oddsColP(st);
         doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(1.6);
         for (var i = 1; i < hd.length; i++) doc.line(HX(hd[i - 1].n), HY(hd[i - 1].by[st] || 0), HX(hd[i].n), HY(hd[i].by[st] || 0));
         var lp = hd[hd.length - 1].by[st] || 0;

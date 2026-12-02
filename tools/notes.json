@@ -700,6 +700,10 @@
  "InflationWidget.js": [
   {
    "d": "2026-12-01",
+   "t": "Fed odds: the bars are gone. Pick any upcoming meeting with the chips (or tap it on the expected-rate chart) to see how its odds have moved since the last meeting, as the total move from today's range. The PDF shows the meeting you picked."
+  },
+  {
+   "d": "2026-12-01",
    "t": "Fed odds now say when they're from: during trading hours the time of the latest futures price (\u201cDec 1, 10:52a\u201d), otherwise \u201cDec 1 close\u201d. The face shows it too, so you can tell when it's behind the app."
   },
   {
