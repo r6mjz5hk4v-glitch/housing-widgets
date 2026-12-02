@@ -576,6 +576,10 @@
  "UnemploymentWidget.js": [
   {
    "d": "2026-12-01",
+   "t": "Layoffs: the news line starts off (tap its chip to show it, and it goes on the PDF only then), a \u201cHow to read\u201d sheet explains claims vs JOLTS with glyphs, and the PDF gets a strip of the same glyphs. The \u201cpushes unemployment up/down\u201d labels moved to the chart corners."
+  },
+  {
+   "d": "2026-12-01",
    "t": "The unemployment-rate forecast labels only the newest survey (\u201cPros\u201d), and a table shows how forecasters' calls moved. The red shading on the claims, hiring and Sahm charts is gone; small labels by the 2019 line now say which side pushes unemployment up."
   },
   {

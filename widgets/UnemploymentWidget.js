@@ -1733,16 +1733,17 @@ function setVerdict(id, word, c) { el(id).innerHTML = word ? '<b style="color:' 
 
 // Which side of the dashed 2019 line pushes unemployment up, as two small labels by the line
 // (no fill): upSide 1 = above the line is the bad side (claims), -1 = below it is (hiring)
+// (in the plot's top and bottom corners, so they never sit on the data)
 function zoneLabels(F, yb, upSide) {
-  var s = "", lab = function (y, t, c) { return '<text x="' + (F.L + 4) + '" y="' + y.toFixed(1) + '" fill="' + c + '" font-size="9.5" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>"; };
-  var above = upSide > 0 ? ["▲ pushes unemployment up", RED] : ["▲ pushes it down", GRN], below = upSide > 0 ? ["▼ pushes it down", GRN] : ["▼ pushes unemployment up", RED];
-  if (yb - F.T > 14) s += lab(yb - 5, above[0], above[1]);
-  if (F.B - yb > 16) s += lab(yb + 13, below[0], below[1]);
+  var s = "", lab = function (y, t, c) { return '<text x="' + (F.L + 4) + '" y="' + y.toFixed(1) + '" fill="' + c + '" fill-opacity="0.85" font-size="9" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>"; };
+  var above = upSide > 0 ? ["▲ above 2019: pushes unemployment up", RED] : ["▲ above 2019: pushes it down", GRN], below = upSide > 0 ? ["▼ below 2019: pushes it down", GRN] : ["▼ below 2019: pushes unemployment up", RED];
+  if (yb - F.T > 14) s += lab(F.T + 11, above[0], above[1]);
+  if (F.B - yb > 14) s += lab(F.B - 5, below[0], below[1]);
   return s;
 }
 // Claims: the 4-week average count itself, dotted 2019 average; labels say which side pushes unemployment up
 function fmtK(v) { return v >= 1000 ? (v / 1000).toFixed(2) + "M" : Math.round(v) + "K"; }
-var jlOff = false, nwOff = false, NEWSC = "#C7C7CC";
+var jlOff = false, nwOff = true, NEWSC = "#C7C7CC"; // news starts off each open; its chip turns it on (and onto the PDF)
 function dotsPath(F, arr, color, width, gap) { return path(F, arr, color, width, gap).split('stroke-linejoin="round" stroke-linecap="round"').join('stroke-dasharray="0.1 4.2" stroke-linejoin="round" stroke-linecap="round"'); }
 // The news line gets its own scale: its range over the dates shown, stretched to
 // the chart's full height (lo..hi in claims units), so its peaks never flatten
@@ -1789,14 +1790,14 @@ function drawDrivers() {
     svg.innerHTML = s + cursorLine(F) + (rn ? dot(F, rn, NEWSC, sc.lo, sc.hi) : "") + (rj ? dot(F, rj, "#FF9F0A", sc.lo, sc.hi) : "") + dot(F, r, sr.color, sc.lo, sc.hi);
     if (k === 0) el("g1").innerHTML = (S.layWk || []).length || S.newsM.length ? '<span class="bchip" style="color:' + RED + ';cursor:default"><i style="background:' + RED + '"></i>Claims, 4-wk avg.</span>' +
       ((S.layWk || []).length ? '<span class="bchip' + (jlOff ? " off" : "") + '" data-k="jl" style="color:#FF9F0A"><i style="background:#FF9F0A"></i>JOLTS layoffs, weekly pace</span>' : "") +
-      (S.newsM.length && S.newsF ? '<span class="bchip' + (nwOff ? " off" : "") + '" data-k="nw" style="color:' + NEWSC + '"><i style="background:' + NEWSC + '"></i>News: &ldquo;layoffs&rdquo;</span>' : "") : "";
+      (S.newsM.length && S.newsF ? '<span class="bchip' + (nwOff ? " off" : "") + '" data-k="nw" style="color:' + NEWSC + '"><i style="background:' + NEWSC + '"></i>News: &ldquo;layoffs&rdquo;</span>' : "") + '<span class="howBtn" id="layHow">How to read</span>' : "";
     el("d" + (k + 1)).style.background = vd ? vd.c : GRAYC;
     el("v" + (k + 1)).innerHTML = (r ? esc(fmtK(r.v)) + (rp ? ' <span style="font-size:12px;font-weight:600">· ' + c.per(rp.v) + "/1k jobs</span>" : "") : "n/a") + (rj ? '<br><span style="color:#FF9F0A">' + esc(fmtK(rj.v)) + '/wk</span><span style="font-size:11px;font-weight:600;color:#FF9F0A"> JOLTS ' + rpFor(rj) + "</span>" : "") + (rn ? '<br><span style="font-size:11px;font-weight:600;color:' + NEWSC + '">News ' + rn.r.toFixed(1) + "x 2019</span>" : "");
     el("v" + (k + 1)).style.color = vd ? vd.c : GRAYC;
     setVerdict("vd" + (k + 1), vd && vd.word, vd && vd.c, vd ? vd.text : "");
   });
 }
-el("g1").addEventListener("click", function (ev) { var t = ev.target && ev.target.closest ? ev.target.closest(".bchip[data-k]") : null; if (!t) return; if (t.getAttribute("data-k") === "nw") nwOff = !nwOff; else jlOff = !jlOff; drawDrivers(); });
+el("g1").addEventListener("click", function (ev) { if (ev.target && ev.target.id === "layHow") { openLayHow(); return; } var t = ev.target && ev.target.closest ? ev.target.closest(".bchip[data-k]") : null; if (!t) return; if (t.getAttribute("data-k") === "nw") nwOff = !nwOff; else jlOff = !jlOff; drawDrivers(); });
 // Hiring: the JOLTS hires rate itself, dotted 2019 average; below it pushes unemployment up
 function drawHire() {
   var svg = el("c3"), v = visible(S.rawHire).map(function (p) { return p.v; });
@@ -2371,7 +2372,7 @@ var CH_PAT = [
 var CH_ORDER = ["open", "hire", "quit", "lay"];
 // one arrow per line in a w x h box: [x0, y0, x1, y1] from the box's left edge, or null (any)
 function chArrows(dirs, w, h) {
-  var cw = w / 4;
+  var cw = w / dirs.length;
   return dirs.map(function (dv, i) {
     if (dv == null) return null;
     var cx = cw * i + cw / 2, cy = h / 2, L = Math.min(cw, h) * 0.36, a = -Math.PI / 2 * dv; // 1: up, 0: right, -1: down
@@ -2388,6 +2389,33 @@ function chGlyphSvg(dirs, w, h) {
     s += '<polygon points="' + hd.map(function (q) { return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" ") + '" fill="' + c + '"/>';
   });
   return s + "</svg>";
+}
+// How to read the layoffs chart: claims (red), JOLTS layoffs (orange), news (gray)
+var LAY_COLS = [RED, "#FF9F0A", NEWSC];
+var LAY_PAT = [
+  { d: [1, 1, null], n: "Both rising: real layoffs", m: "More people let go, and they can’t find work fast enough to skip filing. The bad one: unemployment usually follows." },
+  { d: [0, 1, null], n: "JOLTS up, claims flat", m: "People let go but landing jobs quickly, or not eligible to file. Mild, or a warning that claims may follow." },
+  { d: [1, 0, null], n: "Claims up, JOLTS flat", m: "Usually noise: a holiday week or one state’s quirk. Claims are jumpier week to week; wait for a few weeks of it." },
+  { d: [-1, -1, null], n: "Both falling: layoffs easing", m: "Fewer people let go and fewer filing." },
+  { d: [0, null, 1], n: "Headlines up, claims flat", m: "News talks more about layoffs than claims show. Headlines louder than layoffs (turn on the news chip to see it)." },
+];
+function layGlyphSvg(dirs, w, h) {
+  var s = '<svg width="' + w + '" height="' + h + '" xmlns="http://www.w3.org/2000/svg"><rect x="0.5" y="0.5" width="' + (w - 1) + '" height="' + (h - 1) + '" rx="6" fill="#2C2C2E" stroke="#3A3A3C"/>';
+  chArrows(dirs, w, h).forEach(function (A, i) {
+    var c = LAY_COLS[i], cx = w / dirs.length * (i + 0.5);
+    if (!A) { s += '<circle cx="' + cx.toFixed(1) + '" cy="' + (h / 2) + '" r="1.8" fill="' + c + '" fill-opacity=".5"/>'; return; }
+    var hd = arrowHead(A, 5);
+    s += '<line x1="' + A[0].toFixed(1) + '" y1="' + A[1].toFixed(1) + '" x2="' + A[2].toFixed(1) + '" y2="' + A[3].toFixed(1) + '" stroke="' + c + '" stroke-width="2.4" stroke-linecap="round"/>';
+    s += '<polygon points="' + hd.map(function (q) { return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" ") + '" fill="' + c + '"/>';
+  });
+  return s + "</svg>";
+}
+function openLayHow() {
+  el("howSheet").innerHTML = '<h3>How to read layoffs</h3><div class="sub2">Each glyph shows three lines in order: <b style="color:#FF453A">claims</b>, <b style="color:#FF9F0A">JOLTS layoffs</b>, <b style="color:#C7C7CC">news</b>. A dot means that line doesn’t matter for the pattern.</div>' +
+    LAY_PAT.map(function (P) { return '<div class="it"><div class="gl">' + layGlyphSvg(P.d, 60, 40) + '</div><div><b>' + esc(P.n) + "</b><span>" + esc(P.m) + "</span></div></div>"; }).join("") +
+    '<div class="sub2" style="margin-top:14px"><b>Why JOLTS sits above claims:</b> both count people losing a job each week, but claims are only people who file for benefits. JOLTS counts everyone let go, including people fired for cause, people not eligible and people who find a job before filing. The gap is layoffs that never became a claim; its size isn’t the signal, whether the two move together is.</div>' +
+    '<div class="sub2">Claims are weekly and out within days; JOLTS is monthly and about six weeks behind.</div><div class="done" id="howDone">Done</div>';
+  el("howWrap").className = "howWrap on";
 }
 // each line's 2019 average, the last "normal" year before the pandemic
 function ch2019() {
@@ -2826,11 +2854,12 @@ window.printPdf = function (jsPDF, fonts) {
 
   var L1 = 36, half = (W - 72 - 36) / 2, L2 = 36 + half + 36;
   // which side of the 2019 line pushes unemployment up, two small labels at the right end of it
+  // (in the plot's top-right and bottom-right corners, so they never sit on the data)
   function zoneP(F, yb, upSide) {
-    var up = upSide > 0, ta = up ? "pushes unemployment up" : "pushes it down", tb = up ? "pushes it down" : "pushes unemployment up";
-    var ca = up ? PRED : PGRN, cb = up ? PGRN : PRED;
-    if (yb - F.T > 12) { font(true, 7.5, ca); doc.text(ta, F.R - 4, yb - 3, { align: "right" }); doc.setFillColor(ca[0], ca[1], ca[2]); var wa = doc.getTextWidth(ta); doc.triangle(F.R - 14 - wa, yb - 3, F.R - 8 - wa, yb - 3, F.R - 11 - wa, yb - 8.5, "F"); }
-    if (F.B - yb > 14) { font(true, 7.5, cb); doc.text(tb, F.R - 4, yb + 10, { align: "right" }); doc.setFillColor(cb[0], cb[1], cb[2]); var wb = doc.getTextWidth(tb); doc.triangle(F.R - 14 - wb, yb + 4.5, F.R - 8 - wb, yb + 4.5, F.R - 11 - wb, yb + 10, "F"); }
+    var up = upSide > 0, ta = up ? "above 2019: pushes unemployment up" : "above 2019: pushes it down", tb = up ? "below 2019: pushes it down" : "below 2019: pushes unemployment up";
+    var ca = up ? PRED : PGRN, cb = up ? PGRN : PRED, ya = F.T + 9, yz = F.B - 4;
+    if (yb - F.T > 12) { font(true, 7.2, ca); doc.text(ta, F.R - 4, ya, { align: "right" }); doc.setFillColor(ca[0], ca[1], ca[2]); var wa = doc.getTextWidth(ta); doc.triangle(F.R - 14 - wa, ya, F.R - 8 - wa, ya, F.R - 11 - wa, ya - 5.5, "F"); }
+    if (F.B - yb > 12) { font(true, 7.2, cb); doc.text(tb, F.R - 4, yz, { align: "right" }); doc.setFillColor(cb[0], cb[1], cb[2]); var wb = doc.getTextWidth(tb); doc.triangle(F.R - 14 - wb, yz - 5.5, F.R - 8 - wb, yz - 5.5, F.R - 11 - wb, yz, "F"); }
   }
   function dotted(F, v, c, label) {
     doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(1); if (doc.setLineDashPattern) doc.setLineDashPattern([1.5, 2.5], 0);
@@ -2986,7 +3015,8 @@ window.printPdf = function (jsPDF, fonts) {
     if (arr.length) {
       var v = arr.concat(jw).map(function (p) { return p.v; }).concat([base]);
       var lo = Math.min.apply(null, v), hi = Math.min(base * (1 + D.capHi / 100), Math.max.apply(null, v)), pd = (hi - lo) * 0.08;
-      var FC = frameP(x + 40, x + half - 50, top + 48, H - 44 - (jw.length || nwP.length ? 100 : 88), Math.max(0, lo - pd), hi + pd, fmtK); // room for the key above the caption
+      // room under the chart for the legend and, on layoffs, the reading strip
+      var FC = frameP(x + 40, x + half - 50, top + 48, H - 44 - (c.key === "lay" ? 126 : jw.length || nwP.length ? 100 : 88), Math.max(0, lo - pd), hi + pd, fmtK);
       dotted(FC, base, [90, 90, 95], "2019 avg " + fmtK(base));
       zoneP(FC, FC.Y(base), 1);
       var nfP = nwP.length ? newsFit(nwP, a, b, FC.lo, FC.hi) : null;
@@ -3010,6 +3040,24 @@ window.printPdf = function (jsPDF, fonts) {
         }
       }
       if (lj || ln) { var lg1 = FC.L; [[col, ln ? "Claims, 4-wk avg." : "Initial claims, 4-week average"]].concat(lj ? [[PJ, "JOLTS layoffs, weekly pace"]] : []).concat(ln ? [[PN, "News mentions (right scale)"]] : []).forEach(function (g2) { doc.setFillColor(g2[0][0], g2[0][1], g2[0][2]); doc.rect(lg1, FC.B + 20, 12, 2.4, "F"); font(false, 8, INK); doc.text(g2[1], lg1 + 16, FC.B + 23); lg1 += 24 + doc.getTextWidth(g2[1]); }); }
+      if (c.key === "lay") {
+        // the reading key in one row: claims, JOLTS, news arrows per pattern
+        var PLC = [PRED, [214, 120, 0], [130, 130, 136]], LSH = ["Real layoffs", "Landing jobs", "Noise", "Easing", "Loud headlines"];
+        var sx = x, sy = FC.B + 32, iw = half / LAY_PAT.length, gw2 = 20, gh2 = 12;
+        LAY_PAT.forEach(function (P, i) {
+          var gx = sx + i * iw;
+          doc.setFillColor(244, 244, 246); doc.setDrawColor(210, 210, 215); doc.setLineWidth(0.4); doc.roundedRect(gx, sy, gw2, gh2, 2, 2, "FD");
+          chArrows(P.d, gw2, gh2).forEach(function (A, j) {
+            var cc = PLC[j];
+            if (!A) { doc.setFillColor(cc[0], cc[1], cc[2]); doc.circle(gx + gw2 / 3 * (j + 0.5), sy + gh2 / 2, 0.7, "F"); return; }
+            var hd = arrowHead(A, 2.4);
+            doc.setDrawColor(cc[0], cc[1], cc[2]); doc.setLineWidth(1.1); doc.line(gx + A[0], sy + A[1], gx + A[2], sy + A[3]);
+            doc.setFillColor(cc[0], cc[1], cc[2]); doc.triangle(gx + hd[0][0], sy + hd[0][1], gx + hd[1][0], sy + hd[1][1], gx + hd[2][0], sy + hd[2][1], "F");
+          });
+          font(true, 6.2, INK); doc.text(LSH[i], gx + gw2 + 2.5, sy + 8);
+        });
+        font(false, 6.5, GRY); doc.text("Arrows: claims, JOLTS layoffs, news (a dot: doesn't matter). Both rising is the one to worry about.", x, sy + gh2 + 9);
+      }
     }
     if (vd) caption(x, half, H - 44 - 62, vd.word, PSTAT[vd.st], "", WHAT[c.key]);
   }
@@ -3018,7 +3066,7 @@ window.printPdf = function (jsPDF, fonts) {
     chartTitle(x, half, "Hiring: JOLTS Hires Rate", "Monthly, hires as % of jobs - dotted line is the 2019 average", top);
     if (hr.length) {
       var hv = hr.map(function (p) { return p.v; }).concat([D.base.hire]);
-      var FH = frameP(x + 34, x + half - 46, top + 48, H - 44 - 88, Math.min.apply(null, hv) - 0.15, Math.max.apply(null, hv) + 0.15, function (v) { return v.toFixed(1) + "%"; });
+      var FH = frameP(x + 34, x + half - 46, top + 48, H - 44 - 126, Math.min.apply(null, hv) - 0.15, Math.max.apply(null, hv) + 0.15, function (v) { return v.toFixed(1) + "%"; }); // as tall as the layoffs chart beside it
       var yb = FH.Y(D.base.hire);
       dotted(FH, D.base.hire, [90, 90, 95], "2019 avg " + D.base.hire.toFixed(1) + "%");
       zoneP(FH, yb, -1);
