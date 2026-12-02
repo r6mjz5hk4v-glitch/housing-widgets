@@ -470,8 +470,12 @@
     "fred"
    ],
    "sig": "// Unemployment Rate Widget for Scriptable (small widget)",
-   "hash": "65fafb8f",
+   "hash": "930cafe2",
    "notes": [
+    {
+     "d": "2026-12-01",
+     "t": "Recession odds and expected job loss now label only the newest survey, with tables (one line on the PDF) showing how the forecasters' odds and workers' worry have moved."
+    },
     {
      "d": "2026-12-01",
      "t": "Layoffs: the news line starts off (tap its chip to show it, and it goes on the PDF only then), a “How to read” sheet explains claims vs JOLTS with glyphs, and the PDF gets a strip of the same glyphs. The “pushes unemployment up/down” labels moved to the chart corners."
@@ -479,10 +483,6 @@
     {
      "d": "2026-12-01",
      "t": "The unemployment-rate forecast labels only the newest survey (“Pros”), and a table shows how forecasters' calls moved. The red shading on the claims, hiring and Sahm charts is gone; small labels by the 2019 line now say which side pushes unemployment up."
-    },
-    {
-     "d": "2026-12-01",
-     "t": "Job churn gets a “How to read” sheet with six patterns (hot, frozen, thawing, postings without hiring, reshuffling, cracking), each with a four-arrow glyph. The PDF's Churn and Pay slide carries the same key, and switchers vs stayers moves to its own slide."
     }
    ]
   },

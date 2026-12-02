@@ -1428,9 +1428,9 @@ const JOBS_HTML = `<!DOCTYPE html>
   .fcrevT { color:#98989F; font-weight:600; margin-bottom:4px; }
   .fcrev table { border-collapse:collapse; width:100%; }
   .fcrev th { color:#98989F; font-weight:600; text-align:right; padding:3px 2px 3px 6px; border-bottom:1px solid #3A3A3C; }
-  .fcrev td { text-align:right; padding:4px 2px 4px 6px; color:#64A8FF; opacity:0.6; }
+  .fcrev td { text-align:right; padding:4px 2px 4px 6px; color:var(--rc, #64A8FF); opacity:0.6; }
   .fcrev td:first-child, .fcrev th:first-child { text-align:left; padding-left:0; }
-  .fcrev tr.new td { color:#FFFFFF; opacity:1; font-weight:700; }
+  .fcrev tr.new td { color:var(--rn, #FFFFFF); opacity:1; font-weight:700; }
   svg.chart { display:block; width:100%; height:170px; margin-top:6px; }
   .wrap { position:relative; }
   .touch { position:absolute; left:0; top:0; right:0; bottom:0; touch-action:pan-y; }
@@ -1468,7 +1468,8 @@ const JOBS_HTML = `<!DOCTYPE html>
 <div class="sec"><div class="st"><span class="dot" style="background:#FF9F0A"></span><b>Recession odds: yield curve and Anxious Index</b><span class="val" id="v7" style="color:#FF9F0A;text-align:right;line-height:1.2;font-size:14.5px;white-space:nowrap"></span></div><div class="vd" id="vd7"></div>
   <div class="bchips" id="g7"></div>
   <div class="wrap"><svg class="chart" id="c7"></svg><div class="touch" id="t7"></div></div>
-  <div class="ds"><span style="color:#FF9F0A;font-weight:600">Orange, the NY Fed&#39;s model:</span> the odds of a recession in a given month, forecast a year earlier from the gap between the 10-year Treasury and the 3-month bill (monthly averages). Each point sits at the month it forecasts, so the line runs a year past today. Shaded, right of the dashed line: the forecast for the coming year. Left: past forecasts, to compare with the <span style="color:#AEAEB2;font-weight:600">gray recession columns</span>. A forecast never changes once made; each month adds one new point at the end. Computed here from FRED with the NY Fed&#39;s published formula, so it can differ from theirs by a few tenths. <span style="color:#BF5AF2;font-weight:600">Purple, the Philadelphia Fed&#39;s Anxious Index:</span> the average chance professional forecasters give of real GDP falling in the quarter after each quarterly survey, plotted at that quarter. <span style="color:#BF5AF2;font-weight:600">Dotted purple:</span> each survey&#39;s odds for the four quarters after it, the latest bold, the three before it faint and tagged. A one-quarter dip in GDP, not a full recession.</div></div>
+  <div id="k7" style="--rn:#BF5AF2"></div>
+  <div class="ds"><span style="color:#FF9F0A;font-weight:600">Orange, the NY Fed&#39;s model:</span> the odds of a recession in a given month, forecast a year earlier from the gap between the 10-year Treasury and the 3-month bill (monthly averages). Each point sits at the month it forecasts, so the line runs a year past today. Shaded, right of the dashed line: the forecast for the coming year. Left: past forecasts, to compare with the <span style="color:#AEAEB2;font-weight:600">gray recession columns</span>. A forecast never changes once made; each month adds one new point at the end. Computed here from FRED with the NY Fed&#39;s published formula, so it can differ from theirs by a few tenths. <span style="color:#BF5AF2;font-weight:600">Purple, the Philadelphia Fed&#39;s Anxious Index:</span> the average chance professional forecasters give of real GDP falling in the quarter after each quarterly survey, plotted at that quarter. <span style="color:#BF5AF2;font-weight:600">Dotted purple:</span> each survey&#39;s odds for the four quarters after it, the latest bold with its last value tagged “Pros”, the three before it faint; the table compares them. A one-quarter dip in GDP, not a full recession.</div></div>
 <div class="grp">Flows</div>
 <div class="sec" id="s1"><div class="st"><span class="dot" id="d1"></span><b>Layoffs</b><span class="val" id="v1" style="text-align:right;line-height:1.2"></span></div><div class="vd" id="vd1"></div>
   <div class="bchips" id="g1"></div>
@@ -1477,8 +1478,8 @@ const JOBS_HTML = `<!DOCTYPE html>
 <div class="sec" id="s8"><div class="st"><span class="dot" style="background:#64A8FF"></span><b>Expected vs actual job loss</b><span class="val" id="v8" style="color:#64A8FF;text-align:right;line-height:1.2;font-size:14.5px;white-space:nowrap"></span></div>
   <div class="bchips"><span class="bchip" style="color:#64A8FF;cursor:default"><i style="background:#64A8FF"></i>Expected (survey)</span><span class="bchip" style="color:#FF9F0A;cursor:default"><i style="background:#FF9F0A"></i>Actual layoffs</span></div>
   <div class="wrap"><svg class="chart" id="c8" style="height:200px"></svg><div class="touch" id="t8"></div></div>
-  <div class="ds" id="k8" style="color:#C7C7CC;font-size:11.5px"></div>
-  <div class="ds"><span style="color:#64A8FF;font-weight:600">Blue:</span> workers&#39; average chance of losing their job in the next 12 months (NY Fed Survey of Consumer Expectations), plotted at the month it&#39;s about, so the line runs a year past today. <span style="color:#64A8FF;font-weight:600">Dotted:</span> the forecast; the last four surveys fan out from today, older three dimmed. <span style="color:#FF9F0A;font-weight:600">Orange:</span> the share of jobs actually lost to layoffs and discharges over the past 12 months (JOLTS). Where <span style="color:#64A8FF;font-weight:600">blue</span> sits above <span style="color:#FF9F0A;font-weight:600">orange</span>, workers feared more job loss than came.</div></div>
+  <div id="k8" style="--rn:#64A8FF"></div>
+  <div class="ds"><span style="color:#64A8FF;font-weight:600">Blue:</span> workers&#39; average chance of losing their job in the next 12 months (NY Fed Survey of Consumer Expectations), plotted at the month it&#39;s about, so the line runs a year past today. <span style="color:#64A8FF;font-weight:600">Dotted:</span> the forecast; the last four surveys fan out from today, the newest labeled and the older three dimmed; the table compares them. <span style="color:#FF9F0A;font-weight:600">Orange:</span> the share of jobs actually lost to layoffs and discharges over the past 12 months (JOLTS). Where <span style="color:#64A8FF;font-weight:600">blue</span> sits above <span style="color:#FF9F0A;font-weight:600">orange</span>, workers feared more job loss than came.</div></div>
 <div class="sec" id="s3"><div class="st"><span class="dot" id="d3"></span><b>Hiring</b><span style="color:#98989F;font-size:12.5px">JOLTS hires rate</span><span class="val" id="v3"></span></div><div class="vd" id="vd3"></div>
   <div class="wrap"><svg class="chart" id="c3"></svg><div class="touch" id="t3"></div></div>
   <div class="ds"><span style="color:#BF5AF2;font-weight:600">Hires each month as a % of jobs</span> (JOLTS); the <span style="color:#FFFFFF;font-weight:600">dotted line</span> is the 2019 average. Below the line (<span style="color:#FF453A;font-weight:600">red shading</span>) means slower hiring than 2019, which pushes unemployment up. Monthly, about six weeks behind.</div></div>
@@ -1966,6 +1967,16 @@ function drawRprob() {
     }
     if (anxOn) s += path(F, S.anx, "#BF5AF2", 2, 100) + anxForecasts(F);
     if (ycOn) s += path(F, S.rprob, "#FF9F0A", 2.4);
+    // only the newest survey's last value, placed off every line; the table under the chart compares the surveys
+    var RA = S.anxFc || [];
+    if (anxOn && RA.length) {
+      var pt7 = function (p) { return [F.X(p.n), F.Y(p.v)]; }, vis7 = function (arr) { return arr.filter(function (p) { return p.n >= view.a - 100 && p.n <= view.b + 100; }).map(pt7); };
+      var NA = RA[RA.length - 1], eA = NA.pts[NA.pts.length - 1];
+      var dr7 = [vis7(S.anx), NA.pts.map(pt7)].concat(ycOn ? [vis7(S.rprob)] : []).concat(RA.slice(0, -1).map(function (r) { return { p: r.pts.map(pt7), w: 0.2 }; }));
+      var t7 = "Pros " + Math.round(eA.v) + "%", b7 = endSpot(F.X(eA.n), F.Y(eA.v), t7.length * 6.2 + 2, 12, [F.L, F.R, F.T, F.B], dr7, [[tx + 2, F.T, tx + 56, F.T + 12]]);
+      s += '<text x="' + b7[0].toFixed(1) + '" y="' + (b7[3] - 2).toFixed(1) + '" fill="#BF5AF2" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t7 + "</text>";
+    }
+    el("k7").innerHTML = anxOn ? revTableHtml("How forecasters’ odds have moved (chance GDP falls in each quarter; newest survey first)", anxRev(), "#BF5AF2", function (v) { return Math.round(v) + "%"; }) : "";
     // the readout: the latest forecast, or the forecast for the month being read
     var last = S.rprob[S.rprob.length - 1], r = cursor != null ? at(S.rprob, cursor, 40) : last;
     var ax = anxOn ? (cursor != null ? at(S.anx, cursor, 100) : S.anx[S.anx.length - 1]) : null;
@@ -1976,19 +1987,26 @@ function drawRprob() {
 }
 // Each of the last four surveys' odds for the four quarters after it: the
 // newest bold and dotted, joined to its Anxious Index point; older ones faint
+// How the forecasters' odds have moved: each survey's odds for every quarter the newest survey
+// covers, newest survey first
+function anxRev() {
+  var RR = (S.anxFc || []).slice().reverse();
+  if (RR.length < 2) return null;
+  var cols = RR[0].pts.map(function (p) { return p.q; });
+  return { cols: cols, rows: RR.map(function (r, k) { return { name: r.s, latest: !k, vals: cols.map(function (c) { var f = r.pts.filter(function (p) { return p.q === c; })[0]; return f ? f.v : null; }) }; }) };
+}
+// a "how it moved" table: R from anxRev/urRev, cell colors, the value format
+function revTableHtml(title, R, col, fmt) {
+  if (!R) return "";
+  return '<div class="fcrev" style="--rc:' + col + '"><div class="fcrevT">' + title + '</div><table><tr><th>Survey</th>' + R.cols.map(function (c) { return "<th>" + qSh(c) + "</th>"; }).join("") + "</tr>" +
+    R.rows.map(function (r) { return "<tr" + (r.latest ? ' class="new"' : "") + "><td>" + qSh(r.name) + "</td>" + r.vals.map(function (v) { return "<td>" + (v == null ? "–" : fmt(v)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table></div>";
+}
 function anxForecasts(F) {
-  var RR = S.anxFc || [], s = "", tags = [];
+  var RR = S.anxFc || [], s = "";
   RR.forEach(function (r, k) {
     var latest = k === RR.length - 1;
     s += dashedPath(F, r.pts, "#BF5AF2", latest ? 1.8 : 1.1, 100).split('stroke="').join('stroke-opacity="' + (latest ? 1 : 0.4) + '" stroke="');
     r.pts.forEach(function (p) { s += '<circle cx="' + F.X(p.n).toFixed(1) + '" cy="' + F.Y(p.v).toFixed(1) + '" r="' + (latest ? 2.6 : 1.8) + '" fill="#BF5AF2" fill-opacity="' + (latest ? 1 : 0.45) + '"/>'; });
-  });
-  RR.slice().reverse().forEach(function (r, k) {
-    var e = r.pts[r.pts.length - 1], x = F.X(e.n), y = F.Y(e.v), t = r.s.split(" ")[0] + " &#39;" + r.s.slice(-2), tw = 30, lx = Math.min(F.R - tw, x - tw / 2), ly = y - 7;
-    if (lx < F.L) return;
-    if (tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(ly - q[1]) < 10; })) { ly = y + 14; if (tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(ly - q[1]) < 10; })) return; }
-    tags.push([lx, ly, tw]);
-    s += '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="#BF5AF2" fill-opacity="' + (k ? 0.65 : 1) + '" font-size="9" font-weight="' + (k ? 600 : 800) + '" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
   });
   return s;
 }
@@ -2205,18 +2223,22 @@ function drawJloss() {
       s += '<line x1="' + F.X(la.n).toFixed(1) + '" y1="' + F.Y(la.v).toFixed(1) + '" x2="' + F.X(p.n).toFixed(1) + '" y2="' + F.Y(p.v).toFixed(1) + '" clip-path="url(#cpc8)" stroke="' + BLU + '" stroke-width="' + (latest ? 1.8 : 1.1) + '" stroke-dasharray="2 3" stroke-opacity="' + op + '"/>';
       s += '<circle cx="' + F.X(p.n).toFixed(1) + '" cy="' + F.Y(p.v).toFixed(1) + '" r="' + (latest ? 3.6 : 2.6) + '" fill="' + BLU + '" fill-opacity="' + op + '"/>';
     });
-    // each fan dot tagged with its survey month, newest first, where there's room (pinch in for more)
-    last4.slice().reverse().forEach(function (p, k) {
-      var x = F.X(p.n), y = F.Y(p.v), t = srvMon(p.s), tw = t.length * 5.4 + 2, lx = x - tw / 2, ly = y - 7;
-      if (lx + tw > F.R) lx = F.R - tw; if (lx < F.L) return;
-      if (tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(ly - q[1]) < 10; })) { ly = y + 13; if (tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(ly - q[1]) < 10; })) return; }
-      tags.push([lx, ly, tw]);
-      s += '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="#64A8FF" fill-opacity="' + (k ? 0.6 : 1) + '" font-size="9" font-weight="' + (k ? 600 : 800) + '" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
-    });
+    // only the newest survey is labeled, placed off every line; the table under the chart compares the surveys
+    var nl = last4[last4.length - 1];
+    if (nl && la) {
+      var pt8 = function (p) { return [F.X(p.n), F.Y(p.v)]; }, vis8 = function (arr) { return arr.filter(function (p) { return p.n >= view.a - 40 && p.n <= view.b + 40; }).map(pt8); };
+      var dr8 = [vis8(S.layAct), vis8(past), fut.map(pt8), [pt8(la), pt8(nl)]].concat(last4.slice(0, -1).map(function (p) { return { p: [pt8(la), pt8(p)], w: 0.2 }; }));
+      var t8 = srvMon(nl.s) + " survey " + nl.v.toFixed(1) + "%", b8 = endSpot(F.X(nl.n), F.Y(nl.v), t8.length * 6 + 2, 12, [F.L, F.R, F.T, F.B], dr8, [[tx + 2, F.T, tx + 56, F.T + 12]]);
+      s += '<text x="' + b8[0].toFixed(1) + '" y="' + (b8[3] - 2).toFixed(1) + '" fill="#64A8FF" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t8 + "</text>";
+    }
     var r = cursor != null ? at(S.jloss, cursor, 40) : S.jloss[S.jloss.length - 1], ra = cursor != null ? at(S.layAct, cursor, 40) : la;
     svg.innerHTML = s + cursorLine(F) + dot(F, ra, "#FF9F0A") + (cursor != null ? dot(F, r, BLU) : "");
     el("v8").innerHTML = r ? r.v.toFixed(1) + '%<span style="font-size:11px;font-weight:600"> for ' + rpFor(r) + "</span>" + (ra ? '<br><span style="color:#FF9F0A">' + ra.v.toFixed(1) + '%</span><span style="font-size:11px;font-weight:600;color:#FF9F0A"> to ' + rpFor(ra) + "</span>" : "") : "n/a";
-    el("k8").innerHTML = (cursor != null && r ? 'Reading the forecast from the <b style="color:#64A8FF">' + srvMon(r.s, true) + " survey</b> · " : "") + "Latest surveys: " + last4.slice().reverse().map(function (p, k) { return '<span style="color:#64A8FF;' + (k ? "opacity:0.6" : "font-weight:700") + '">' + srvMon(p.s) + " " + p.v.toFixed(1) + "%</span>"; }).join(" · ");
+    // the latest surveys: chance of losing a job within a year, and the change from the survey before
+    var i0 = S.jloss.length - last4.length, rows8 = last4.map(function (p, k) { var pv = S.jloss[i0 + k - 1]; return { p: p, ch: pv ? p.v - pv.v : null }; }).reverse();
+    el("k8").innerHTML = (cursor != null && r ? '<div class="ds" style="color:#C7C7CC">Reading the forecast from the <b style="color:#64A8FF">' + srvMon(r.s, true) + " survey</b></div>" : "") +
+      '<div class="fcrev"><div class="fcrevT">How workers’ worry has moved (chance of losing their job within a year; newest survey first)</div><table><tr><th>Survey</th><th>Chance</th><th>Change</th></tr>' +
+      rows8.map(function (q, k) { return "<tr" + (k ? "" : ' class="new"') + "><td>" + srvMon(q.p.s, true) + "</td><td>" + q.p.v.toFixed(1) + "%</td><td>" + (q.ch == null ? "–" : (q.ch > 0 ? "+" : q.ch < 0 ? "−" : "±") + Math.abs(q.ch).toFixed(1)) + "</td></tr>"; }).join("") + "</table></div>";
   } finally { view.a = keep.a; view.b = keep.b; }
 }
 // "2026-10" -> "Oct", or "Oct 2026" with the year
@@ -2982,19 +3004,26 @@ window.printPdf = function (jsPDF, fonts) {
         if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
         r.pts.forEach(function (p) { doc.setFillColor(c8[0], c8[1], c8[2]); doc.circle(FR.X(p.n), FR.Y(p.v), lt ? 1.7 : 1.2, "F"); });
       });
-      RA.slice().reverse().forEach(function (r, k) {
-        var e = r.pts[r.pts.length - 1], t8 = r.s.split(" ")[0] + " '" + r.s.slice(-2); font(k === 0, 6.5, k ? [175, 150, 200] : PPUR);
-        var tw8 = doc.getTextWidth(t8), lx8 = Math.min(FR.R - tw8, FR.X(e.n) - tw8 / 2), ly8 = FR.Y(e.v) - 4;
-        if (atg.some(function (q) { return lx8 < q[0] + q[2] + 1.5 && q[0] < lx8 + tw8 + 1.5 && Math.abs(ly8 - q[1]) < 7; })) { ly8 = FR.Y(e.v) + 9; if (atg.some(function (q) { return lx8 < q[0] + q[2] + 1.5 && q[0] < lx8 + tw8 + 1.5 && Math.abs(ly8 - q[1]) < 7; })) return; }
-        atg.push([lx8, ly8, tw8]); doc.text(t8, lx8, ly8);
-      });
     }
     if (ycP) lineP(FR, S.rprob, PORA, 2.2);
+    if (anxP && (S.anxFc || []).length) {
+      // only the newest survey's last value, placed off every line
+      var RA2 = S.anxFc, NA2 = RA2[RA2.length - 1], eA2 = NA2.pts[NA2.pts.length - 1], ptR = function (p) { return [FR.X(p.n), FR.Y(p.v)]; }, inR = function (arr) { return arr.filter(function (p) { return p.n >= a && p.n <= b; }).map(ptR); };
+      var drR = [inR(S.anx), NA2.pts.map(ptR)].concat(ycP ? [inR(S.rprob)] : []).concat(RA2.slice(0, -1).map(function (r) { return { p: r.pts.map(ptR), w: 0.2 }; }));
+      var tR = "Pros " + Math.round(eA2.v) + "%"; font(true, 8.5, PPUR);
+      var bR = endSpot(FR.X(eA2.n), FR.Y(eA2.v), doc.getTextWidth(tR) + 1, 10, [FR.L, FR.R, FR.T, FR.B], drR, [[txR + 2, FR.T, txR + 42, FR.T + 11], [FR.R + 6, FR.T, FR.R + 60, FR.B]]);
+      doc.text(tR, bR[0], bR[3] - 2);
+    }
     var lr = rp[rp.length - 1], la2 = ax2[ax2.length - 1];
     endLabels(FR, (ycP ? [{ y: FR.Y(lr.v), v: Math.round(lr.v) + "%", t: "", c: PORA }] : []).concat(anxP ? [{ y: FR.Y(la2.v), v: Math.round(la2.v) + "%", t: "", c: PPUR }] : []));
+    if (anxP && (S.anxFc || []).length > 1) {
+      // each survey's odds for the quarter after it, newest first, in one line
+      var kx7 = FR.L; font(false, 7.5, GRY); doc.text("Next-quarter odds, by survey:", kx7, FR.B + 33); kx7 += doc.getTextWidth("Next-quarter odds, by survey:") + 4;
+      S.anxFc.slice().reverse().forEach(function (r, k) { var t9 = qSh(r.s, "'") + " " + Math.round(r.pts[0].v) + "%"; font(k === 0, 7.5, k ? [175, 150, 200] : PPUR); doc.text(t9, kx7, FR.B + 33); kx7 += doc.getTextWidth(t9) + 7; });
+    }
     if (anxP) { var lg7 = FR.L; (ycP ? [[PORA, "Yield curve: recession, 12 mo. ahead"]] : []).concat([[PPUR, "Anxious Index: GDP falls next quarter"]]).forEach(function (g2) { doc.setFillColor(g2[0][0], g2[0][1], g2[0][2]); doc.rect(lg7, FR.B + 20, 12, 2.4, "F"); font(false, 8, INK); doc.text(g2[1], lg7 + 16, FR.B + 23); lg7 += 24 + doc.getTextWidth(g2[1]); }); }
-    caption(L2, half, H - 44 - (anxP ? 52 : 62), "", PORA, "",
-      (ycP ? "Orange: odds of a recession each month, forecast a year earlier from the 10-year minus 3-month spread (NY Fed model), " + Math.round(lr.v) + "% for " + rpFor(lr) + ". " : "") + (anxP ? "Purple: the Anxious Index (Philadelphia Fed), forecasters' chance of real GDP falling the quarter after each survey, " + Math.round(la2.v) + "% for " + la2.q + "; dotted: each survey's next four quarters. " : "") + "Shaded: the forecast. Gray columns are recessions.");
+    caption(L2, half, H - 44 - (anxP ? 44 : 62), "", PORA, "",
+      (ycP ? "Orange: odds of a recession each month, forecast a year earlier from the 10-year minus 3-month spread (NY Fed model), " + Math.round(lr.v) + "% for " + rpFor(lr) + ". " : "") + (anxP ? "Purple: the Anxious Index (Philadelphia Fed), forecasters' chance of real GDP falling the quarter after each survey, " + Math.round(la2.v) + "% for " + la2.q + "; dotted: each survey's next four quarters, the newest dark. " : "") + "Shaded: the forecast. Gray columns are recessions.");
     b = bKeep;
   }
   banner(++pg);
@@ -3148,17 +3177,20 @@ window.printPdf = function (jsPDF, fonts) {
           });
           var lj = S.jloss[S.jloss.length - 1], ptags = [];
           if (laP) { doc.setFillColor(PORG[0], PORG[1], PORG[2]); doc.circle(FJ.X(laP.n), FJ.Y(laP.v), 2.4, "F"); }
-          // survey months on the fan dots, newest first, where there's room
-          l4.slice().reverse().forEach(function (p, k) {
-            var t4 = srvMon(p.s); font(k === 0, 7, k ? [120, 150, 200] : PBLU); var tw4 = doc.getTextWidth(t4), lx4 = Math.min(FJ.R - tw4, FJ.X(p.n) - tw4 / 2), ly4 = FJ.Y(p.v) - 5;
-            if (ptags.some(function (q) { return lx4 < q[0] + q[2] + 1.5 && q[0] < lx4 + tw4 + 1.5 && Math.abs(ly4 - q[1]) < 8; })) { ly4 = FJ.Y(p.v) + 10; if (ptags.some(function (q) { return lx4 < q[0] + q[2] + 1.5 && q[0] < lx4 + tw4 + 1.5 && Math.abs(ly4 - q[1]) < 8; })) return; }
-            ptags.push([lx4, ly4, tw4]); doc.text(t4, lx4, ly4);
-          });
+          // only the newest survey is labeled, placed off every line
+          if (laP) {
+            var ptJ = function (p) { return [FJ.X(p.n), FJ.Y(p.v)]; }, inJ = function (arr) { return arr.filter(function (p) { return p.n >= a && p.n <= b; }).map(ptJ); };
+            var drJ = [inJ(S.layAct), inJ(jpast), jfut.map(ptJ), [ptJ(laP), ptJ(lj)]].concat(l4.slice(0, -1).map(function (p) { return { p: [ptJ(laP), ptJ(p)], w: 0.2 }; }));
+            var tJ = srvMon(lj.s) + " survey " + lj.v.toFixed(1) + "%"; font(true, 8.5, PBLU);
+            var bJ = endSpot(FJ.X(lj.n), FJ.Y(lj.v), doc.getTextWidth(tJ) + 1, 10, [FJ.L, FJ.R, FJ.T, FJ.B], drJ, [[txJ + 2, FJ.T, txJ + 42, FJ.T + 11]]);
+            doc.text(tJ, bJ[0], bJ[3] - 2);
+          }
           endLabels(FJ, [{ y: FJ.Y(lj.v), v: lj.v.toFixed(1) + "%", t: "exp.", c: PBLU }].concat(laP ? [{ y: FJ.Y(laP.v), v: laP.v.toFixed(1) + "%", t: "act.", c: PORG }] : []));
           var lgx = FJ.L; [[PBLU, "Expected (survey)"], [PORG, "Actual layoffs"]].forEach(function (g2) { doc.setFillColor(g2[0][0], g2[0][1], g2[0][2]); doc.rect(lgx, FJ.B + 20, 12, 2.4, "F"); font(false, 8.5, INK); doc.text(g2[1], lgx + 16, FJ.B + 23); lgx += 26 + doc.getTextWidth(g2[1]); });
           // the latest surveys, newest first
           var kx4 = FJ.L; font(false, 7.5, GRY); doc.text("Latest surveys:", kx4, FJ.B + 33); kx4 += doc.getTextWidth("Latest surveys:") + 4;
-          l4.slice().reverse().forEach(function (p, k) { var t5 = srvMon(p.s) + " " + p.v.toFixed(1) + "%"; font(k === 0, 7.5, k ? [120, 150, 200] : PBLU); doc.text(t5, kx4, FJ.B + 33); kx4 += doc.getTextWidth(t5) + 7; });
+          var j0 = S.jloss.length - l4.length;
+          l4.slice().reverse().forEach(function (p, k) { var pv5 = S.jloss[j0 + l4.length - 1 - k - 1], ch5 = pv5 ? p.v - pv5.v : null; var t5 = srvMon(p.s) + " " + p.v.toFixed(1) + "%" + (ch5 == null ? "" : " (" + (ch5 > 0 ? "+" : ch5 < 0 ? "-" : "") + Math.abs(ch5).toFixed(1) + ")"); font(k === 0, 7.5, k ? [120, 150, 200] : PBLU); doc.text(t5, kx4, FJ.B + 33); kx4 += doc.getTextWidth(t5) + 7; });
           caption(L1, half, H - 44 - 44, "", PBLU, "",
             "Average chance workers give of losing their job in the next 12 months (NY Fed Survey of Consumer Expectations), plotted a year after each survey. Dotted: the forecast, " + lj.v.toFixed(1) + "% for " + rpFor(lj) + "; the last four surveys fan out from the latest actual, older three lighter. Actual: JOLTS layoffs and discharges rate summed over 12 months.");
         }

@@ -576,6 +576,10 @@
  "UnemploymentWidget.js": [
   {
    "d": "2026-12-01",
+   "t": "Recession odds and expected job loss now label only the newest survey, with tables (one line on the PDF) showing how the forecasters' odds and workers' worry have moved."
+  },
+  {
+   "d": "2026-12-01",
    "t": "Layoffs: the news line starts off (tap its chip to show it, and it goes on the PDF only then), a \u201cHow to read\u201d sheet explains claims vs JOLTS with glyphs, and the PDF gets a strip of the same glyphs. The \u201cpushes unemployment up/down\u201d labels moved to the chart corners."
   },
   {
