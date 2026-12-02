@@ -1424,6 +1424,13 @@ const JOBS_HTML = `<!DOCTYPE html>
   .bchip i { display:inline-block; width:12px; height:4px; border-radius:2px; vertical-align:middle; margin-right:5px; }
   .vd .ctx { color:#98989F; font-size:11.5px; margin-top:4px; line-height:1.4; }
   .ds { font-size:11px; line-height:1.4; color:var(--gray); margin-top:4px; }
+  .fcrev { margin:10px 0 4px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .fcrevT { color:#98989F; font-weight:600; margin-bottom:4px; }
+  .fcrev table { border-collapse:collapse; width:100%; }
+  .fcrev th { color:#98989F; font-weight:600; text-align:right; padding:3px 2px 3px 6px; border-bottom:1px solid #3A3A3C; }
+  .fcrev td { text-align:right; padding:4px 2px 4px 6px; color:#64A8FF; opacity:0.6; }
+  .fcrev td:first-child, .fcrev th:first-child { text-align:left; padding-left:0; }
+  .fcrev tr.new td { color:#FFFFFF; opacity:1; font-weight:700; }
   svg.chart { display:block; width:100%; height:170px; margin-top:6px; }
   .wrap { position:relative; }
   .touch { position:absolute; left:0; top:0; right:0; bottom:0; touch-action:pan-y; }
@@ -1489,8 +1496,8 @@ const JOBS_HTML = `<!DOCTYPE html>
 <div class="grp">The result</div>
 <div class="sec res"><div class="st"><span class="dot" style="background:#64A8FF"></span><b>Unemployment rate</b><span class="val" id="v4" style="color:#64A8FF"></span></div><div class="vd" id="vd4"></div>
   <div class="wrap"><svg class="chart" id="c4"></svg><div class="touch" id="t4"></div></div>
-  <div class="ds" id="k4" style="color:#C7C7CC;font-size:11.5px"></div>
-  <div class="ds"><span style="color:#64A8FF;font-weight:600">The unemployment rate</span> (BLS household survey, monthly). <span style="color:#AEAEB2;font-weight:600">Gray bands</span> are recessions; the line <span style="color:#FF453A;font-weight:600">turns red</span> in months the Sahm rule was at or above 0.50. Dotted, right of today: professional forecasters&#39; median forecast by quarter (Philadelphia Fed Survey of Professional Forecasters), <span style="color:#FFFFFF;font-weight:600">the latest survey in white</span> and <span style="color:#64A8FF;font-weight:600">the three before it dimmed blue</span>.</div></div>
+  <div id="k4"></div>
+  <div class="ds"><span style="color:#64A8FF;font-weight:600">The unemployment rate</span> (BLS household survey, monthly). <span style="color:#AEAEB2;font-weight:600">Gray bands</span> are recessions; the line <span style="color:#FF453A;font-weight:600">turns red</span> in months the Sahm rule was at or above 0.50. Dotted, right of today: professional forecasters&#39; median forecast by quarter (Philadelphia Fed Survey of Professional Forecasters), <span style="color:#FFFFFF;font-weight:600">the latest survey in white</span>, its last value tagged “Pros”, and <span style="color:#64A8FF;font-weight:600">the three before it dimmed blue</span>; the table compares the surveys.</div></div>
 <div class="grp" id="wGrp">Workers&#39; view</div>
 <div class="sec" id="wSec"><div class="st"><span class="dot" style="background:#FFFFFF"></span><b>Job Security Map</b><span class="val" id="vW" style="text-align:right;font-size:14px;line-height:1.25"></span></div>
   <div class="bchips" id="wChips"></div>
@@ -1724,7 +1731,16 @@ function dot(F, p, color, lo, hi) {
 // Notes are just the tag (upward / neutral / downward pressure, or the Sahm signal)
 function setVerdict(id, word, c) { el(id).innerHTML = word ? '<b style="color:' + c + '">' + esc(word) + "</b>" : ""; el(id).style.display = word ? "" : "none"; }
 
-// Claims: the 4-week average count itself, dotted 2019 average, red above it
+// Which side of the dashed 2019 line pushes unemployment up, as two small labels by the line
+// (no fill): upSide 1 = above the line is the bad side (claims), -1 = below it is (hiring)
+function zoneLabels(F, yb, upSide) {
+  var s = "", lab = function (y, t, c) { return '<text x="' + (F.L + 4) + '" y="' + y.toFixed(1) + '" fill="' + c + '" font-size="9.5" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>"; };
+  var above = upSide > 0 ? ["▲ pushes unemployment up", RED] : ["▲ pushes it down", GRN], below = upSide > 0 ? ["▼ pushes it down", GRN] : ["▼ pushes unemployment up", RED];
+  if (yb - F.T > 14) s += lab(yb - 5, above[0], above[1]);
+  if (F.B - yb > 16) s += lab(yb + 13, below[0], below[1]);
+  return s;
+}
+// Claims: the 4-week average count itself, dotted 2019 average; labels say which side pushes unemployment up
 function fmtK(v) { return v >= 1000 ? (v / 1000).toFixed(2) + "M" : Math.round(v) + "K"; }
 var jlOff = false, nwOff = false, NEWSC = "#C7C7CC";
 function dotsPath(F, arr, color, width, gap) { return path(F, arr, color, width, gap).split('stroke-linejoin="round" stroke-linecap="round"').join('stroke-dasharray="0.1 4.2" stroke-linejoin="round" stroke-linecap="round"'); }
@@ -1763,9 +1779,9 @@ function drawDrivers() {
     if (!sc) { svg.innerHTML = ""; return; }
     var nf = nw ? newsFit(nw, view.a, view.b, sc.lo, sc.hi) : null;
     var F = frame(svg, sc.lo, sc.hi, fmtK, nf ? 40 : 10), s = F.head, yb = F.Y(base);
-    if (k !== 0) s += '<rect x="' + F.L + '" y="' + F.T + '" width="' + (F.R - F.L) + '" height="' + Math.max(0, yb - F.T).toFixed(1) + '" fill="#FF453A" fill-opacity="0.07"/>'; // no shading on Layoffs
     s += '<line x1="' + F.L + '" x2="' + F.R + '" y1="' + yb.toFixed(1) + '" y2="' + yb.toFixed(1) + '" stroke="#FFFFFF" stroke-opacity="0.6" stroke-dasharray="2 3" stroke-width="1.4"/>';
     s += '<text x="' + (F.R - 2) + '" y="' + (yb - 4).toFixed(1) + '" fill="#FFFFFF" fill-opacity="0.7" font-size="9.5" text-anchor="end">2019 avg ' + fmtK(base) + '</text>';
+    s += zoneLabels(F, yb, 1);
     if (nf) s += dotsPath(F, nf.pts, NEWSC, 2.2, 10) + newsAxis(F, nf);
     if (jl) s += path(F, jl, "#FF9F0A", 1.8, 40);
     s += path(F, S[c.k], sr.color, 2.4);
@@ -1781,17 +1797,16 @@ function drawDrivers() {
   });
 }
 el("g1").addEventListener("click", function (ev) { var t = ev.target && ev.target.closest ? ev.target.closest(".bchip[data-k]") : null; if (!t) return; if (t.getAttribute("data-k") === "nw") nwOff = !nwOff; else jlOff = !jlOff; drawDrivers(); });
-// Hiring: the JOLTS hires rate itself, dotted 2019 average, red below it
+// Hiring: the JOLTS hires rate itself, dotted 2019 average; below it pushes unemployment up
 function drawHire() {
   var svg = el("c3"), v = visible(S.rawHire).map(function (p) { return p.v; });
   if (!v.length) { svg.innerHTML = ""; return; }
   v.push(D.base.hire);
   var lo = Math.min.apply(null, v) - 0.15, hi = Math.max.apply(null, v) + 0.15;
   var F = frame(svg, lo, hi, function (x) { return x.toFixed(1) + "%"; }), s = F.head, yb = F.Y(D.base.hire);
-  s += '<rect x="' + F.L + '" y="' + yb.toFixed(1) + '" width="' + (F.R - F.L) + '" height="' + Math.max(0, F.B - yb).toFixed(1) + '" fill="#FF453A" fill-opacity="0.07"/>';
   s += '<line x1="' + F.L + '" x2="' + F.R + '" y1="' + yb.toFixed(1) + '" y2="' + yb.toFixed(1) + '" stroke="#FFFFFF" stroke-opacity="0.6" stroke-dasharray="2 3" stroke-width="1.4"/>';
   s += '<text x="' + (F.R - 2) + '" y="' + (yb - 4).toFixed(1) + '" fill="#FFFFFF" fill-opacity="0.7" font-size="9.5" text-anchor="end">2019 avg ' + D.base.hire.toFixed(1) + '%</text>';
-  s += path(F, S.rawHire, "#BF5AF2", 2.4);
+  s += zoneLabels(F, yb, -1) + path(F, S.rawHire, "#BF5AF2", 2.4);
   var n = readDay(), r = at(S.rawHire, n, 80), vd = verdict("hire", n);
   svg.innerHTML = s + cursorLine(F) + dot(F, r, "#BF5AF2");
   el("d3").style.background = vd ? vd.c : GRAYC;
@@ -1825,25 +1840,72 @@ function drawUr() {
     el("v4").textContent = vd ? vd.u.v.toFixed(1) + "%" : "n/a";
     setVerdict("vd4", "", BLU);
     var RR = S.urFc || [];
-    el("k4").innerHTML = RR.length ? "Forecasters&#39; median, by survey: " + RR.slice().reverse().map(function (r, k) { var e = r.pts[r.pts.length - 1]; return '<span style="color:#64A8FF;' + (k ? "opacity:0.6" : "font-weight:700") + '">' + esc(r.s) + " " + e.v.toFixed(1) + "% by " + esc(e.q) + "</span>"; }).join(" · ") : "";
+    var UR = urRev();
+    el("k4").innerHTML = UR ? '<div class="fcrev"><div class="fcrevT">How forecasters’ call has moved (median unemployment rate; newest survey first)</div><table><tr><th>Survey</th>' + UR.cols.map(function (c) { return "<th>" + qSh(c) + "</th>"; }).join("") + "</tr>" +
+      UR.rows.map(function (r) { return "<tr" + (r.latest ? ' class="new"' : "") + "><td>" + qSh(r.name) + "</td>" + r.vals.map(function (v) { return "<td>" + (v == null ? "–" : v.toFixed(1) + "%") + "</td>"; }).join("") + "</tr>"; }).join("") + "</table></div>" : "";
   } finally { view.a = keep.a; view.b = keep.b; }
 }
+// where a short value goes by a line's end dot: right of the dot, then above, then below, then
+// left (and a little further out); the first spot inside the plot P [left, right, top, bottom]
+// that crosses no drawn line and no value already placed, else the one that crosses least.
+// lines: arrays of [x, y] points as drawn, or { p: points, w: weight } (a faint earlier round
+// counts for little: a value near its own dot beats one far off); taken: boxes already used [x0, y0, x1, y1]
+function endSpot(x, y, tw, th, P, lines, taken) {
+  var c = [[x + 6, y - th / 2], [x - tw / 2, y - 7 - th], [x - tw / 2, y + 7], [x - tw - 6, y - th / 2], [x + 6, y - th - 5], [x + 6, y + 5], [x - tw / 2, y - 19 - th], [x - tw / 2, y + 19]];
+  var hits = function (b) {
+    var n = 0;
+    taken.forEach(function (o) { if (b[0] < o[2] + 3 && o[0] < b[2] + 3 && b[1] < o[3] + 2 && o[1] < b[3] + 2) n += 10; });
+    lines.forEach(function (L) {
+      var ln = L.p || L, wt = L.w || 1;
+      for (var i = 1; i < ln.length; i++) {
+        var p = ln[i - 1], q = ln[i];
+        if (Math.max(p[0], q[0]) < b[0] - 1 || Math.min(p[0], q[0]) > b[2] + 1 || Math.max(p[1], q[1]) < b[1] - 1 || Math.min(p[1], q[1]) > b[3] + 1) continue;
+        var k = Math.max(1, Math.ceil(Math.max(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])) / 2));
+        for (var j = 0; j <= k; j++) { var sx = p[0] + (q[0] - p[0]) * j / k, sy = p[1] + (q[1] - p[1]) * j / k; if (sx >= b[0] - 1 && sx <= b[2] + 1 && sy >= b[1] - 1 && sy <= b[3] + 1) { n += wt; break; } }
+      }
+    });
+    return n;
+  };
+  var best = null, bn = 1e9;
+  c.forEach(function (pt, k) {
+    // the spots centered over or under the dot slide sideways to stay inside the plot
+    var x0 = k === 1 || k === 2 || k > 5 ? Math.max(P[0], Math.min(P[1] - tw, pt[0])) : pt[0], b = [x0, pt[1], x0 + tw, pt[1] + th];
+    if (b[0] < P[0] || b[2] > P[1] || b[1] < P[2] || b[3] > P[3]) return;
+    var n = hits(b); if (n < bn) { bn = n; best = b; }
+  });
+  if (!best) { var bx = Math.max(P[0], Math.min(P[1] - tw, x - tw / 2)), by = Math.max(P[2], Math.min(P[3] - th, y - 7 - th)); best = [bx, by, bx + tw, by + th]; }
+  taken.push(best);
+  return best;
+}
+// "Q4 2026" -> "Q4 ’26" (ap: the apostrophe; the PDF passes a plain one)
+function qSh(q, ap) { return q.slice(0, 2) + " " + (ap || "’") + q.slice(-2); }
+// How the forecasters' call has moved: each survey's forecast for every quarter the newest
+// survey covers, newest survey first
+function urRev() {
+  var RR = (S.urFc || []).slice().reverse();
+  if (RR.length < 2) return null;
+  var cols = RR[0].pts.map(function (p) { return p.q; });
+  return { cols: cols, rows: RR.map(function (r, k) { return { name: r.s, latest: !k, vals: cols.map(function (c) { var f = r.pts.filter(function (p) { return p.q === c; })[0]; return f ? f.v : null; }) }; }) };
+}
 // Each round as a dotted line, older three dimmed, the newest starting from the
-// latest actual reading; tagged with its survey quarter where there's room
+// latest actual reading; only the newest gets a value at its end, placed off every line
+// (the table under the chart compares the rounds)
 function urForecasts(F) {
-  var RR = S.urFc || [], s = "", tags = [], lastU = S.ur[S.ur.length - 1];
+  var RR = S.urFc || [], s = "", lastU = S.ur[S.ur.length - 1];
   RR.forEach(function (r, k) {
     var latest = k === RR.length - 1, pts = r.pts.slice();
     if (latest && lastU) pts = [lastU].concat(pts.filter(function (p) { return p.n > lastU.n; }));
     s += dashedPath(F, pts, latest ? "#FFFFFF" : "#64A8FF", latest ? 2 : 1.3, 100).split('stroke="').join('stroke-opacity="' + (latest ? 1 : 0.45) + '" stroke="');
     r.pts.forEach(function (p) { if (p.n > LAST - 100) s += '<circle cx="' + F.X(p.n).toFixed(1) + '" cy="' + F.Y(p.v).toFixed(1) + '" r="' + (latest ? 2.6 : 1.8) + '" fill="' + (latest ? "#FFFFFF" : "#64A8FF") + '" fill-opacity="' + (latest ? 1 : 0.5) + '"/>'; });
   });
-  RR.slice().reverse().forEach(function (r, k) {
-    var e = r.pts[r.pts.length - 1], x = F.X(e.n), y = F.Y(e.v), t = r.s.split(" ")[0] + " &#39;" + r.s.slice(-2), tw = 30, lx = Math.min(F.R - tw, x - tw / 2), ly = y - 7;
-    if (tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(ly - q[1]) < 10; })) { ly = y + 14; if (tags.some(function (q) { return lx < q[0] + q[2] + 2 && q[0] < lx + tw + 2 && Math.abs(ly - q[1]) < 10; })) return; }
-    tags.push([lx, ly, tw]);
-    s += '<text x="' + lx.toFixed(1) + '" y="' + ly.toFixed(1) + '" fill="' + (k ? "#64A8FF" : "#FFFFFF") + '" fill-opacity="' + (k ? 0.7 : 1) + '" font-size="9" font-weight="' + (k ? 600 : 800) + '" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
-  });
+  if (RR.length) {
+    var pt = function (p) { return [F.X(p.n), F.Y(p.v)]; }, NR = RR[RR.length - 1], e = NR.pts[NR.pts.length - 1];
+    var drawn = [S.ur.filter(function (p) { return p.n >= view.a - 40 && p.n <= view.b + 40; }).map(pt)]
+      .concat(RR.slice(0, -1).map(function (r) { return { p: r.pts.map(pt), w: 0.2 }; }))
+      .concat([(lastU ? [pt(lastU)] : []).concat(NR.pts.filter(function (p) { return !lastU || p.n > lastU.n; }).map(pt))]);
+    var t = "Pros " + e.v.toFixed(1) + "%", b = endSpot(F.X(e.n), F.Y(e.v), t.length * 6.2 + 2, 12, [F.L, F.R, F.T, F.B], drawn, [[F.X(LAST) + 2, F.T, F.X(LAST) + 52, F.T + 12]]);
+    s += '<text x="' + b[0].toFixed(1) + '" y="' + (b[3] - 2).toFixed(1) + '" fill="#FFFFFF" font-size="11" font-weight="700" stroke="#1C1C1E" stroke-width="3" paint-order="stroke">' + t + "</text>";
+  }
   return s;
 }
 // The unemployment line: blue, red where the Sahm rule was at or above its trigger
@@ -1868,7 +1930,6 @@ function drawSahm() {
   var lo = Math.min(0, Math.min.apply(null, v)), hi = Math.max(D.sahmTrigger + 0.15, Math.max.apply(null, v) + 0.1);
   var F = frame(svg, lo, hi, function (x) { return x.toFixed(niceStep(hi - lo, 4) < 0.5 ? 1 : 0); }), s = F.head;
   var yt = F.Y(D.sahmTrigger);
-  s += '<rect x="' + F.L + '" y="' + F.T + '" width="' + (F.R - F.L) + '" height="' + Math.max(0, yt - F.T).toFixed(1) + '" fill="#FF453A" fill-opacity="0.12"/>';
   s += '<line x1="' + F.L + '" x2="' + F.R + '" y1="' + yt.toFixed(1) + '" y2="' + yt.toFixed(1) + '" stroke="#FF453A" stroke-width="1.4" stroke-dasharray="5 3"/>';
   s += '<text x="' + (F.L + 4) + '" y="' + (yt - 4).toFixed(1) + '" fill="#FF453A" font-size="10" font-weight="700">Recession signal ' + D.sahmTrigger.toFixed(2) + '</text>';
   s += path(F, S.sahm, GOLD, 2.4);
@@ -2764,6 +2825,13 @@ window.printPdf = function (jsPDF, fonts) {
   }
 
   var L1 = 36, half = (W - 72 - 36) / 2, L2 = 36 + half + 36;
+  // which side of the 2019 line pushes unemployment up, two small labels at the right end of it
+  function zoneP(F, yb, upSide) {
+    var up = upSide > 0, ta = up ? "pushes unemployment up" : "pushes it down", tb = up ? "pushes it down" : "pushes unemployment up";
+    var ca = up ? PRED : PGRN, cb = up ? PGRN : PRED;
+    if (yb - F.T > 12) { font(true, 7.5, ca); doc.text(ta, F.R - 4, yb - 3, { align: "right" }); doc.setFillColor(ca[0], ca[1], ca[2]); var wa = doc.getTextWidth(ta); doc.triangle(F.R - 14 - wa, yb - 3, F.R - 8 - wa, yb - 3, F.R - 11 - wa, yb - 8.5, "F"); }
+    if (F.B - yb > 14) { font(true, 7.5, cb); doc.text(tb, F.R - 4, yb + 10, { align: "right" }); doc.setFillColor(cb[0], cb[1], cb[2]); var wb = doc.getTextWidth(tb); doc.triangle(F.R - 14 - wb, yb + 4.5, F.R - 8 - wb, yb + 4.5, F.R - 11 - wb, yb + 10, "F"); }
+  }
   function dotted(F, v, c, label) {
     doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(1); if (doc.setLineDashPattern) doc.setLineDashPattern([1.5, 2.5], 0);
     doc.line(F.L, F.Y(v), F.R, F.Y(v)); if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
@@ -2855,7 +2923,6 @@ window.printPdf = function (jsPDF, fonts) {
   if (sa.length) {
     var sv = sa.map(function (p) { return p.v; });
     var FS = frameP(L1 + 34, L1 + half - 46, top + 48, H - 44 - 88, Math.min(0, Math.min.apply(null, sv)), Math.max(D.sahmTrigger + 0.15, Math.max.apply(null, sv) + 0.1), function (v) { return v.toFixed(2); });
-    doc.setFillColor(253, 232, 232); doc.rect(FS.L, FS.T, FS.R - FS.L, Math.max(0, FS.Y(D.sahmTrigger) - FS.T), "F");
     dashed(FS, D.sahmTrigger, PRED, 1.1, "Recession signal " + D.sahmTrigger.toFixed(2));
     lineP(FS, S.sahm, PGOLD, 2.2);
     var ls = sa[sa.length - 1];
@@ -2906,8 +2973,8 @@ window.printPdf = function (jsPDF, fonts) {
   // ---- the four driver charts, drawn into either half of a slide ----
   var GROW = D.jobGrowth != null ? " Payroll jobs are " + Math.abs(D.jobGrowth).toFixed(1) + "% " + (D.jobGrowth >= 0 ? "above" : "below") + " 2019, so the verdict uses claims per 1,000 jobs." : "";
   var WHAT = {
-    lay: "Initial unemployment claims, 4-week average: a weekly read on people leaving jobs. The dotted line is the 2019 average; above it (red) pushes unemployment up." + GROW + ((S.layWk || []).length && !jlOff ? " Orange: JOLTS layoffs and discharges as a weekly pace (monthly total / weeks in the month); the gap above claims is layoffs that never became a claim." : "") + (S.newsM.length && S.newsF && !nwOff ? " Gray dots: share of US news articles saying layoff(s) (GDELT, 13-week average, right scale), fitted to the dates shown." : ""),
-    cont: "People still collecting unemployment benefits, 4-week average: how long job searches take. Dotted line: the 2019 average; above it (red) pushes unemployment up." + GROW +
+    lay: "Initial unemployment claims, 4-week average: a weekly read on people leaving jobs. The dotted line is the 2019 average; above it pushes unemployment up." + GROW + ((S.layWk || []).length && !jlOff ? " Orange: JOLTS layoffs and discharges as a weekly pace (monthly total / weeks in the month); the gap above claims is layoffs that never became a claim." : "") + (S.newsM.length && S.newsF && !nwOff ? " Gray dots: share of US news articles saying layoff(s) (GDELT, 13-week average, right scale), fitted to the dates shown." : ""),
+    cont: "People still collecting unemployment benefits, 4-week average: how long job searches take. Dotted line: the 2019 average; above it pushes unemployment up." + GROW +
       " Only people on benefits count, so this can fall when benefits run out (usually after 26 weeks), not just when people find work.",
   };
   function claimChart(c, x, title, top) {
@@ -2920,8 +2987,8 @@ window.printPdf = function (jsPDF, fonts) {
       var v = arr.concat(jw).map(function (p) { return p.v; }).concat([base]);
       var lo = Math.min.apply(null, v), hi = Math.min(base * (1 + D.capHi / 100), Math.max.apply(null, v)), pd = (hi - lo) * 0.08;
       var FC = frameP(x + 40, x + half - 50, top + 48, H - 44 - (jw.length || nwP.length ? 100 : 88), Math.max(0, lo - pd), hi + pd, fmtK); // room for the key above the caption
-      if (c.key !== "lay") { doc.setFillColor(253, 238, 238); doc.rect(FC.L, FC.T, FC.R - FC.L, Math.max(0, FC.Y(base) - FC.T), "F"); }
       dotted(FC, base, [90, 90, 95], "2019 avg " + fmtK(base));
+      zoneP(FC, FC.Y(base), 1);
       var nfP = nwP.length ? newsFit(nwP, a, b, FC.lo, FC.hi) : null;
       var PJ = [214, 120, 0], PN = [130, 130, 136];
       if (nwP.length) {
@@ -2953,14 +3020,14 @@ window.printPdf = function (jsPDF, fonts) {
       var hv = hr.map(function (p) { return p.v; }).concat([D.base.hire]);
       var FH = frameP(x + 34, x + half - 46, top + 48, H - 44 - 88, Math.min.apply(null, hv) - 0.15, Math.max.apply(null, hv) + 0.15, function (v) { return v.toFixed(1) + "%"; });
       var yb = FH.Y(D.base.hire);
-      doc.setFillColor(253, 238, 238); doc.rect(FH.L, yb, FH.R - FH.L, Math.max(0, FH.B - yb), "F");
       dotted(FH, D.base.hire, [90, 90, 95], "2019 avg " + D.base.hire.toFixed(1) + "%");
+      zoneP(FH, yb, -1);
       lineP(FH, S.rawHire, PC.hire, 2);
       var lh = hr[hr.length - 1];
       endLabels(FH, [{ y: FH.Y(lh.v), v: lh.v.toFixed(1) + "%", t: "", c: PC.hire }]);
     }
     if (vh) caption(x, half, H - 44 - 62, vh.word, PSTAT[vh.st], "",
-      "Hires each month as a % of jobs (JOLTS): people starting jobs, about six weeks behind the claims data. Below the dotted 2019 line (red) pushes unemployment up. JOLTS counts everyone hired, including people switching jobs, so part of a hiring slowdown can be fewer job-switchers rather than slower re-employment of the unemployed.");
+      "Hires each month as a % of jobs (JOLTS): people starting jobs, about six weeks behind the claims data. Below the dotted 2019 line pushes unemployment up. JOLTS counts everyone hired, including people switching jobs, so part of a hiring slowdown can be fewer job-switchers rather than slower re-employment of the unemployed.");
   }
   function epopChart(x, top) {
     var ve = epVerdict(b), ep = S.epop.filter(function (p) { return p.n >= a && p.n <= b; });
@@ -3231,7 +3298,8 @@ window.printPdf = function (jsPDF, fonts) {
   if (ur.length) {
     var uv = ur.map(function (p) { return p.v; });
     (S.urFc || []).forEach(function (r) { r.pts.forEach(function (p) { if (p.n >= a && p.n <= b) uv.push(p.v); }); });
-    var FU = frameP(L1 + 34, W - 36 - 60, top + 48, H - 44 - 88, Math.max(0, Math.min.apply(null, uv) - 0.3), Math.max.apply(null, uv) + 0.3, function (v) { return v.toFixed(1) + "%"; });
+    var URV = uext ? urRev() : null, URR = URV ? W - 36 - 214 - 70 : W - 36 - 60;
+    var FU = frameP(L1 + 34, URR, top + 48, H - 44 - 88, Math.max(0, Math.min.apply(null, uv) - 0.3), Math.max.apply(null, uv) + 0.3, function (v) { return v.toFixed(1) + "%"; });
     doc.setLineWidth(2.2); if (doc.setLineJoin) doc.setLineJoin("round");
     var pu = null;
     S.ur.forEach(function (p) {
@@ -3254,16 +3322,25 @@ window.printPdf = function (jsPDF, fonts) {
         if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
         r.pts.forEach(function (p) { if (p.n > LAST - 100) { doc.setFillColor(c5[0], c5[1], c5[2]); doc.circle(FU.X(p.n), FU.Y(p.v), latest ? 1.8 : 1.3, "F"); } });
       });
-      RRp.slice().reverse().forEach(function (r, k) {
-        var e = r.pts[r.pts.length - 1], t6 = r.s.split(" ")[0] + " '" + r.s.slice(-2); font(k === 0, 7, k ? [120, 150, 200] : INK);
-        var tw6 = doc.getTextWidth(t6), lx6 = Math.min(FU.R - tw6, FU.X(e.n) - tw6 / 2), ly6 = FU.Y(e.v) - 5;
-        if (ptg.some(function (q) { return lx6 < q[0] + q[2] + 1.5 && q[0] < lx6 + tw6 + 1.5 && Math.abs(ly6 - q[1]) < 8; })) { ly6 = FU.Y(e.v) + 10; if (ptg.some(function (q) { return lx6 < q[0] + q[2] + 1.5 && q[0] < lx6 + tw6 + 1.5 && Math.abs(ly6 - q[1]) < 8; })) return; }
-        ptg.push([lx6, ly6, tw6]); doc.text(t6, lx6, ly6);
-      });
-      var eL = RRp[RRp.length - 1].pts[RRp[RRp.length - 1].pts.length - 1];
-      ulabs.push({ y: FU.Y(eL.v), v: eL.v.toFixed(1) + "%", t: "fcst " + eL.q, c: INK });
-      var kx6 = FU.L; font(false, 7.5, GRY); doc.text("Forecasters' median, by survey:", kx6, FU.B + 24); kx6 += doc.getTextWidth("Forecasters' median, by survey:") + 4;
-      RRp.slice().reverse().forEach(function (r, k) { var e2 = r.pts[r.pts.length - 1], t7 = r.s + " " + e2.v.toFixed(1) + "% by " + e2.q; font(k === 0, 7.5, k ? [120, 150, 200] : INK); doc.text(t7, kx6, FU.B + 24); kx6 += doc.getTextWidth(t7) + 8; });
+      // only the newest survey's last value, placed off every line; the table on the right compares the surveys
+      var NRp = RRp[RRp.length - 1], eL = NRp.pts[NRp.pts.length - 1], ptU = function (p) { return [FU.X(p.n), FU.Y(p.v)]; };
+      var drU = [ur.map(ptU)].concat(RRp.slice(0, -1).map(function (r) { return { p: r.pts.map(ptU), w: 0.2 }; })).concat([[ptU(lu)].concat(NRp.pts.filter(function (p) { return p.n > lu.n; }).map(ptU))]);
+      var tU = "Pros " + eL.v.toFixed(1) + "%"; font(true, 9, INK);
+      var bU2 = endSpot(FU.X(eL.n), FU.Y(eL.v), doc.getTextWidth(tU) + 1, 10, [FU.L, FU.R, FU.T, FU.B], drU, [[txU + 2, FU.T, txU + 40, FU.T + 11], [FU.R + 6, FU.Y(lu.v) - 8, FU.R + 60, FU.Y(lu.v) + 8]]);
+      doc.text(tU, bU2[0], bU2[3] - 2);
+      if (URV) {
+        var tl = URR + 70, tr = W - 36, cw = Math.min(36, (tr - tl - 50) / URV.cols.length), ty = FU.T + 4;
+        font(true, 10.5, INK); doc.text("How Forecasters' Call Has Moved", tl, ty);
+        font(false, 8, GRY); doc.text("Median unemployment rate, %; newest survey first", tl, ty + 12);
+        ty += 32;
+        URV.cols.forEach(function (c, j) { font(true, 8, GRY); doc.text(qSh(c, "'"), tr - (URV.cols.length - 1 - j) * cw, ty, { align: "right" }); });
+        doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.setLineWidth(0.6); doc.line(tl, ty + 5, tr, ty + 5);
+        URV.rows.forEach(function (r, k) {
+          var yy = ty + 20 + k * 16, cc = r.latest ? INK : [120, 150, 200];
+          font(r.latest, 9, cc); doc.text(qSh(r.name, "'"), tl, yy);
+          r.vals.forEach(function (v, j) { font(r.latest, 9, cc); doc.text(v == null ? "-" : v.toFixed(1) + "%", tr - (URV.cols.length - 1 - j) * cw, yy, { align: "right" }); });
+        });
+      }
     }
     endLabels(FU, ulabs);
   }
