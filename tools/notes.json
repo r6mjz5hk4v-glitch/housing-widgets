@@ -575,6 +575,10 @@
  ],
  "UnemploymentWidget.js": [
   {
+   "d": "2026-12-01",
+   "t": "Job churn gets a \u201cHow to read\u201d sheet with six patterns (hot, frozen, thawing, postings without hiring, reshuffling, cracking), each with a four-arrow glyph. The PDF's Churn and Pay slide carries the same key, and switchers vs stayers moves to its own slide."
+  },
+  {
    "d": "2026-11-29",
    "t": "New Churn and pay section: JOLTS hires, quits, layoffs and openings over the typical raise, plus raises for job switchers vs stayers with the gap shaded. The PDF gets a matching slide, and the release schedule adds the Atlanta Fed wage tracker."
   },

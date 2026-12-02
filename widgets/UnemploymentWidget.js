@@ -1501,6 +1501,7 @@ const JOBS_HTML = `<!DOCTYPE html>
 <div class="sec" id="chSec"><div class="st"><span class="dot" style="background:#64D2FF"></span><b>Job churn</b><span style="color:#98989F;font-size:12.5px">JOLTS, % of jobs</span><span class="val" id="v10" style="color:#64D2FF"></span></div>
   <div class="wrap"><svg class="chart" id="c10" style="height:200px"></svg><div class="touch" id="t10"></div></div>
   <div class="ds" id="k10" style="font-size:12px;font-weight:600"></div>
+  <div style="margin:6px 0 2px"><span class="howBtn" id="chHow">How to read</span></div>
   <div class="st" style="margin-top:10px"><span class="dot" style="background:#FFD60A"></span><b>Pay growth</b><span style="color:#98989F;font-size:12.5px">typical raise</span><span class="val" id="v11" style="color:#FFD60A"></span></div>
   <div class="wrap"><svg class="chart" id="c11" style="height:120px"></svg><div class="touch" id="t11"></div></div>
   <div class="ds">Top, BLS Job Openings and Labor Turnover Survey (monthly, about six weeks behind), each as a share of all jobs: <span style="color:#BF5AF2;font-weight:600">hires</span>, <span style="color:#64D2FF;font-weight:600">quits</span> (people leaving by choice, usually for another job), <span style="color:#FF453A;font-weight:600">layoffs and discharges</span>, and <span style="color:#AEAEB2;font-weight:600">openings</span> (dotted: a posting costs little, so it&#39;s the softest of the four). The scale is set without the spring-2020 shock; a spike past it gets an arrow and its value. Bottom, on its own scale: the <span style="color:#FFD60A;font-weight:600">typical worker&#39;s raise</span>, the Atlanta Fed Wage Growth Tracker (median change in the same people&#39;s hourly pay a year apart, 3-month average). Quits tend to turn before pay: when fewer people leave for better jobs, employers don&#39;t have to raise pay as fast to keep them.</div></div>
@@ -2007,6 +2008,7 @@ function openHow() {
     '<div class="sub2" style="margin-top:14px">Glyphs are schematic, not data. Colors on the chart mark eras only.</div><div class="done" id="howDone">Done</div>';
   el("howWrap").className = "howWrap on";
 }
+el("chHow").addEventListener("click", openChurnHow);
 el("howWrap").addEventListener("click", function (ev) { if (ev.target.id === "howWrap" || ev.target.id === "howDone") el("howWrap").className = "howWrap"; });
 // Arrowheads every 6 months (January and July), pointing forward in time.
 // Direction comes from a few months either side, so tiny wiggles don't flip it.
@@ -2295,6 +2297,53 @@ function openWorkerHow() {
 var CH = [["open", "Openings", "#AEAEB2", 1.8, true], ["hire", "Hires", "#BF5AF2", 2.2], ["quit", "Quits", "#64D2FF", 2.6], ["lay", "Layoffs", "#FF453A", 2]];
 // the scale is sized without the spring-2020 shock; anything past it gets an arrow and its value
 var CH_SHOCK = ["2020-03", "2020-05"], PAYC = "#FFD60A", SWC = "#30D158", STC = "#64A8FF";
+// How to read the churn chart: six patterns, each a glyph of four arrows (openings, hires,
+// quits, layoffs, in their line colors). Directions: 1 up, 0.5 rising, 0 flat, -1 down, null any.
+var CH_PAT = [
+  { d: [1, 1, 1, 0], n: "Hot market", m: "Quits, hires and openings all rising, layoffs low. Workers job-hop for raises, and pay growth speeds up.", w: "2021–22" },
+  { d: [0, 0, 0, 0], n: "Frozen", m: "Hires and quits low and flat, layoffs low. Jobs feel safe but nobody moves, and pay growth slowly cools.", w: "2024–26" },
+  { d: [null, 0.5, 1, 0], n: "Thawing", m: "Quits turn up first, then hires follow, layoffs flat. Confidence is coming back; pay usually firms up 6–12 months later.", w: "early recoveries" },
+  { d: [1, 0, null, null], n: "Postings without hiring", m: "Openings up, hires flat: a skills mismatch, or listings employers aren’t serious about. Trust hires over openings.", w: "2026" },
+  { d: [null, 0, null, 1], n: "Reshuffling", m: "Layoffs up but hires holding: pain in some industries, not yet a broad downturn.", w: "" },
+  { d: [-1, -1, -1, 1], n: "Cracking", m: "Layoffs rise, then hires and quits fall. Recession risk: unemployment climbs fast from here.", w: "2001, 2008, 2020" },
+];
+var CH_ORDER = ["open", "hire", "quit", "lay"];
+// one arrow per line in a w x h box: [x0, y0, x1, y1] from the box's left edge, or null (any)
+function chArrows(dirs, w, h) {
+  var cw = w / 4;
+  return dirs.map(function (dv, i) {
+    if (dv == null) return null;
+    var cx = cw * i + cw / 2, cy = h / 2, L = Math.min(cw, h) * 0.36, a = -Math.PI / 2 * dv; // 1: up, 0: right, -1: down
+    return [cx - Math.cos(a) * L, cy - Math.sin(a) * L, cx + Math.cos(a) * L, cy + Math.sin(a) * L];
+  });
+}
+function chGlyphSvg(dirs, w, h) {
+  var s = '<svg width="' + w + '" height="' + h + '" xmlns="http://www.w3.org/2000/svg"><rect x="0.5" y="0.5" width="' + (w - 1) + '" height="' + (h - 1) + '" rx="6" fill="#2C2C2E" stroke="#3A3A3C"/>';
+  chArrows(dirs, w, h).forEach(function (A, i) {
+    var c = CH[CH.map(function (x) { return x[0]; }).indexOf(CH_ORDER[i])][2], cx = w / 4 * i + w / 8;
+    if (!A) { s += '<circle cx="' + cx.toFixed(1) + '" cy="' + (h / 2) + '" r="1.8" fill="' + c + '" fill-opacity=".5"/>'; return; }
+    var hd = arrowHead(A, 5);
+    s += '<line x1="' + A[0].toFixed(1) + '" y1="' + A[1].toFixed(1) + '" x2="' + A[2].toFixed(1) + '" y2="' + A[3].toFixed(1) + '" stroke="' + c + '" stroke-width="2.4" stroke-linecap="round"/>';
+    s += '<polygon points="' + hd.map(function (q) { return q[0].toFixed(1) + "," + q[1].toFixed(1); }).join(" ") + '" fill="' + c + '"/>';
+  });
+  return s + "</svg>";
+}
+// each line's 2019 average, the last "normal" year before the pandemic
+function ch2019() {
+  var out = {};
+  CH_ORDER.forEach(function (k) { var a = (S["ch_" + k] || []).filter(function (p) { return p.d.slice(0, 4) === "2019"; }); out[k] = a.length ? a.reduce(function (t, p) { return t + p.v; }, 0) / a.length : null; });
+  return out;
+}
+function openChurnHow() {
+  var n19 = ch2019(), nm = { open: "openings", hire: "hires", quit: "quits", lay: "layoffs" };
+  var norm = CH_ORDER.filter(function (k) { return n19[k] != null; }).map(function (k) { return nm[k] + " " + n19[k].toFixed(1) + "%"; }).join(", ");
+  el("howSheet").innerHTML = '<h3>How to read job churn</h3><div class="sub2">Each glyph shows the four lines in order: <b style="color:#AEAEB2">openings</b>, <b style="color:#BF5AF2">hires</b>, <b style="color:#64D2FF">quits</b>, <b style="color:#FF453A">layoffs</b>. A dot means that line doesn’t matter for the pattern.</div>' +
+    CH_PAT.map(function (P) { return '<div class="it"><div class="gl">' + chGlyphSvg(P.d, 72, 40) + '</div><div><b>' + esc(P.n) + "</b>" + (P.w ? '<span class="mn">Seen: ' + esc(P.w) + "</span>" : "") + "<span>" + esc(P.m) + "</span></div></div>"; }).join("") +
+    '<div class="sub2" style="margin-top:14px"><b>Quits</b> show worker confidence and tend to move before pay. <b>Layoffs</b> are the alarm bell. <b>Openings</b> are the softest: postings cost little.</div>' +
+    (norm ? '<div class="sub2">A “normal” to compare against, the 2019 averages: ' + esc(norm) + ".</div>" : "") +
+    '<div class="sub2">One or two months isn’t a trend, and JOLTS gets revised.</div><div class="done" id="howDone">Done</div>';
+  el("howWrap").className = "howWrap on";
+}
 // the latest month where every one of these series has a reading, at or before day n
 function chScaleV(p) { var m = p.d.slice(0, 7); return m >= CH_SHOCK[0] && m <= CH_SHOCK[1] ? null : p.v; }
 function chAt(keys, n) {
@@ -2622,7 +2671,7 @@ window.printPdf = function (jsPDF, fonts) {
   var hasRp = (S.rprob || []).some(function (p) { return p.n >= view.a && p.n <= view.b; });
   var hasJl = (S.jloss || []).length > 0, hasJf = (S.jfind || []).length > 0, hasExp = hasJl || hasJf, hasW = (D.worker || []).length > 12;
   var hasCh = (S.ch_quit || []).length > 12 && (S.ch_hire || []).length > 12;
-  var Sm = D.summary, pages = ((D.bev || []).length > 12 ? 5 : 4) + (hasExp ? 1 : 0) + (hasW ? 1 : 0) + (hasCh ? 1 : 0), a = view.a, b = view.b;
+  var Sm = D.summary, pages = ((D.bev || []).length > 12 ? 5 : 4) + (hasExp ? 1 : 0) + (hasW ? 1 : 0) + (hasCh ? 2 : 0), a = view.a, b = view.b;
   function headline(text) {
     var size = 21, lines;
     do { font(true, size, INK); lines = doc.splitTextToSize(clean(text), W - 72); size -= 1; } while (lines.length > 1 && size > 15);
@@ -3085,10 +3134,10 @@ window.printPdf = function (jsPDF, fonts) {
     banner(++pg);
   }
 
-  // ---- Churn and pay: JOLTS rates over the typical raise | switchers vs stayers ----
+  // ---- Churn and pay: JOLTS rates over the typical raise, with a reading key | then switchers vs stayers ----
   if (hasCh) {
     doc.addPage([W, H], "landscape");
-    var cq = at(S.ch_quit, b, 80), q19 = S.ch_quit.filter(function (p) { return p.d.slice(0, 4) === "2019"; }), q19a = q19.length ? q19.reduce(function (t, p) { return t + p.v; }, 0) / q19.length : null;
+    var cq = at(S.ch_quit, b, 80), n19 = ch2019(), q19a = n19.quit;
     var hlq = "Job Churn and Pay";
     if (cq) {
       // the last time quits were this low or lower
@@ -3096,22 +3145,16 @@ window.printPdf = function (jsPDF, fonts) {
       var yrs = since ? (cq.n - since.n) / 365.25 : 99;
       hlq = "Quits at " + cq.v.toFixed(1) + "%" + (yrs >= 2 ? ", Lowest Since " + (since ? fmtD(since.d, true) : "2001") : q19a != null ? " vs " + q19a.toFixed(1) + "% in 2019" : "");
     }
-    var gNow = chAt(["sw", "st"], b), gYr = chAt(["sw", "st"], b - 365);
-    if (gNow) {
-      var g0 = gNow.sw.v - gNow.st.v, g1 = gYr ? gYr.sw.v - gYr.st.v : null;
-      hlq += g0 <= 0.05 ? "; Job Switchers No Longer Get Bigger Raises Than Stayers"
-        : "; Job Switchers' Raise Edge " + (g1 == null || Math.abs(g0 - g1) < 0.1 ? "at " + g0.toFixed(1) + " Points" : (g0 < g1 ? "Down to " : "Up to ") + g0.toFixed(1) + " Points from " + g1.toFixed(1) + " a Year Ago");
-    }
     top = headline(hlq);
     var PCH = { open: [150, 150, 155], hire: PC.hire, quit: [0, 130, 190], lay: PRED }, PPAY = PGOLD, PSW = PGRN, PST = PUR, CHN = { open: "Openings", hire: "Hires", quit: "Quits", lay: "Layoffs" };
     // left: the four rates, and the typical raise below on its own scale
-    var LR = L1 + half - 56, LT = top + 50, LB2 = H - 44 - 62, LB = LT + (LB2 - LT) * 0.6;
-    chartTitle(L1, half, "Job Churn and Pay Growth", "JOLTS rates, % of jobs; below, the typical raise, % vs a year earlier", top);
-    var cv = []; ["open", "hire", "quit", "lay"].forEach(function (k) { S["ch_" + k].forEach(function (p) { var v = chScaleV(p); if (p.n >= a && p.n <= b && v != null) cv.push(v); }); });
+    var KW = 232, CW = W - 36 - 36 - KW - 22, LR = L1 + CW - 56, LT = top + 50, LB2 = H - 44 - 62, LB = LT + (LB2 - LT) * 0.6;
+    chartTitle(L1, CW, "Job Churn and Pay Growth", "JOLTS rates, % of jobs; below, the typical raise, % vs a year earlier", top);
+    var cv = []; CH_ORDER.forEach(function (k) { S["ch_" + k].forEach(function (p) { var v = chScaleV(p); if (p.n >= a && p.n <= b && v != null) cv.push(v); }); });
     var chHi = Math.ceil(Math.max.apply(null, cv.length ? cv : [5]) + 0.3);
     var FC = frameP(L1 + 28, LR, LT, LB, 0, chHi, function (v) { return v.toFixed(0) + "%"; });
     var labsC = [];
-    ["open", "hire", "quit", "lay"].forEach(function (k) {
+    CH_ORDER.forEach(function (k) {
       var arr = S["ch_" + k], c = PCH[k];
       if (k === "open" && doc.setLineDashPattern) doc.setLineDashPattern([1.5, 2], 0);
       lineP(FC, arr, c, k === "quit" ? 2.2 : k === "open" ? 1.3 : 1.6);
@@ -3129,11 +3172,42 @@ window.printPdf = function (jsPDF, fonts) {
       lineP(FP, S.ch_pay, PPAY, 2);
       var lpp = at(S.ch_pay, b, 80); if (lpp) endLabels(FP, [{ y: FP.Y(lpp.v), v: lpp.v.toFixed(1) + "%", t: "Pay", c: PPAY }]);
     }
-    // right: switchers vs stayers, the gap shaded
-    chartTitle(L2, half, "Raises: Job Switchers vs Stayers", "Atlanta Fed Wage Growth Tracker, 12-month averages, % vs a year earlier", top);
+    var nrm = CH_ORDER.filter(function (k) { return n19[k] != null; }).map(function (k) { return CHN[k].toLowerCase() + " " + n19[k].toFixed(1) + "%"; }).join(", ");
+    caption(L1, CW, H - 44 - 30, "", INK, "", "Openings dotted: a posting costs little, so it's the softest of the four. Quits tend to turn before pay." + (nrm ? " The 2019 averages, a “normal” to compare against: " + nrm + "." : "") + " Gray columns are recessions.");
+    // right: the reading key, one glyph of four arrows per pattern
+    var kx = W - 36 - KW, ky = top + 26, gw = 50, gh = 24;
+    font(true, 10, INK); doc.text("How to read it", kx, ky);
+    font(false, 7.4, GRY); doc.text(doc.splitTextToSize("Arrows in order: openings, hires, quits, layoffs. A dot: that line doesn't matter.", KW), kx, ky + 11);
+    var kty = ky + 26, rowH = Math.min(40, (H - 44 - 26 - kty) / CH_PAT.length);
+    CH_PAT.forEach(function (P) {
+      doc.setFillColor(244, 244, 246); doc.setDrawColor(210, 210, 215); doc.setLineWidth(0.5); doc.roundedRect(kx, kty, gw, gh, 3, 3, "FD");
+      chArrows(P.d, gw, gh).forEach(function (A, i) {
+        var c = PCH[CH_ORDER[i]];
+        if (!A) { doc.setFillColor(c[0], c[1], c[2]); doc.circle(kx + gw / 4 * i + gw / 8, kty + gh / 2, 1, "F"); return; }
+        var hd = arrowHead(A, 3.6);
+        doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(1.5); doc.line(kx + A[0], kty + A[1], kx + A[2], kty + A[3]);
+        doc.setFillColor(c[0], c[1], c[2]); doc.triangle(kx + hd[0][0], kty + hd[0][1], kx + hd[1][0], kty + hd[1][1], kx + hd[2][0], kty + hd[2][1], "F");
+      });
+      font(true, 8.5, INK); doc.text(clean(P.n) + (P.w ? "" : ""), kx + gw + 7, kty + 7);
+      if (P.w) { var nw = doc.getTextWidth(clean(P.n)); font(false, 7.2, GRY); doc.text(clean("(" + P.w + ")"), kx + gw + 7 + nw + 4, kty + 7); }
+      font(false, 7.4, GRY); doc.text(doc.splitTextToSize(clean(P.m), KW - gw - 7).slice(0, 3), kx + gw + 7, kty + 16, { lineHeightFactor: 1.12 });
+      kty += rowH;
+    });
+    banner(++pg);
+
+    // ---- next: raises for job switchers vs stayers, full width ----
+    doc.addPage([W, H], "landscape");
+    var gNow = chAt(["sw", "st"], b), gYr = chAt(["sw", "st"], b - 365), hlg = "Raises: Job Switchers vs Stayers";
+    if (gNow) {
+      var g0 = gNow.sw.v - gNow.st.v, g1 = gYr ? gYr.sw.v - gYr.st.v : null;
+      hlg = g0 <= 0.05 ? "Job Switchers No Longer Get Bigger Raises Than Stayers"
+        : "Job Switchers' Raise Edge " + (g1 == null || Math.abs(g0 - g1) < 0.1 ? "at " + g0.toFixed(1) + " Points" : (g0 < g1 ? "Down to " : "Up to ") + g0.toFixed(1) + " Points from " + g1.toFixed(1) + " a Year Ago");
+    }
+    top = headline(hlg);
+    chartTitle(L1, W - 72, "Raises: Job Switchers vs Stayers", "Atlanta Fed Wage Growth Tracker, 12-month averages, % vs a year earlier", top);
     var sv = S.ch_sw.concat(S.ch_st).filter(function (p) { return p.n >= a && p.n <= b; }).map(function (p) { return p.v; });
     if (sv.length) {
-      var FS = frameP(L2 + 28, W - 36 - 60, LT, LB2, Math.max(0, Math.floor(Math.min.apply(null, sv) - 0.3)), Math.ceil(Math.max.apply(null, sv) + 0.3), function (v) { return v.toFixed(0) + "%"; });
+      var FS = frameP(L1 + 28, W - 36 - 70, top + 50, H - 44 - 62, Math.max(0, Math.floor(Math.min.apply(null, sv) - 0.3)), Math.ceil(Math.max.apply(null, sv) + 0.3), function (v) { return v.toFixed(0) + "%"; });
       var stBy2 = {}; S.ch_st.forEach(function (p) { stBy2[p.d] = p; });
       doc.setFillColor(214, 238, 222);
       S.ch_sw.forEach(function (p) {
@@ -3144,8 +3218,7 @@ window.printPdf = function (jsPDF, fonts) {
       lineP(FS, S.ch_st, PST, 1.8); lineP(FS, S.ch_sw, PSW, 2.2);
       if (gNow) endLabels(FS, [{ y: FS.Y(gNow.sw.v), v: gNow.sw.v.toFixed(1) + "%", t: "Switchers", c: PSW }, { y: FS.Y(gNow.st.v), v: gNow.st.v.toFixed(1) + "%", t: "Stayers", c: PST }]);
     }
-    caption(L1, half, H - 44 - 30, "", INK, "", "Openings dotted: a posting costs little, so it's the softest of the four. Quits tend to turn before pay: when fewer people leave for better jobs, employers don't have to raise pay as fast. Gray columns are recessions.");
-    caption(L2, half, H - 44 - 30, gNow ? "Gap " + sgn(gNow.sw.v - gNow.st.v, 1) + " points (" + fmtD(gNow.sw.d, true) + ")" : "", PSW, "", "Shaded: the payoff for changing jobs. When it shrinks along with quits, switching stops paying and pay growth cools.");
+    caption(L1, W - 72, H - 44 - 30, gNow ? "Gap " + sgn(gNow.sw.v - gNow.st.v, 1) + " points (" + fmtD(gNow.sw.d, true) + ")" : "", PSW, "", "Shaded: the payoff for changing jobs. When it shrinks along with quits, switching stops paying and pay growth cools. Gray columns are recessions.");
     banner(++pg);
   }
 
