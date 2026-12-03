@@ -6,6 +6,18 @@ const out = [];
 const log = (s) => { out.push(s); console.log(s); };
 const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148";
 const H = "https://public.tableau.com";
+// a tiny cookie jar, as a phone's web stack would keep (Tableau routes a session by cookie)
+const JAR = {};
+const _fetch = global.fetch;
+global.fetch = async (u, o) => {
+  o = o || {}; o.headers = Object.assign({}, o.headers || {});
+  const ck = Object.entries(JAR).map(([k, v]) => k + "=" + v).join("; ");
+  if (ck) o.headers.Cookie = ck;
+  const r = await _fetch(u, o);
+  const sc = r.headers.getSetCookie ? r.headers.getSetCookie() : [];
+  sc.forEach((c) => { const kv = c.split(";")[0]; const i = kv.indexOf("="); if (i > 0) JAR[kv.slice(0, i).trim()] = kv.slice(i + 1); });
+  return r;
+};
 const peek = (s, n) => String(s).slice(0, n || 600).replace(/\s+/g, " ");
 
 async function csvTries() {
@@ -86,7 +98,7 @@ async function session(wb, view) {
   const t0 = await r.text();
   let cfg = null; try { cfg = JSON.parse(t0); } catch (e) {}
   if (!cfg || !cfg.sessionid) { log("startSession " + r.status + " " + t0.length + "B: " + peek(t0, 400) + (cfg ? " keys: " + Object.keys(cfg).join(",") : "")); return null; }
-  log("startSession " + r.status + ": vizql_root " + cfg.vizql_root + " sheetId " + cfg.sheetId);
+  log("startSession " + r.status + ": vizql_root " + cfg.vizql_root + " sheetId " + cfg.sheetId + " sessionid " + cfg.sessionid + " cookies " + Object.keys(JAR).join(","));
   const root = H + cfg.vizql_root, sid = cfg.sessionid;
   const fd = new FormData();
   fd.append("sheet_id", cfg.sheetId);
@@ -99,6 +111,7 @@ async function session(wb, view) {
   fd.append("allowAutogenWorksheetPhoneLayouts", "false"); fd.append("sheetName", cfg.sheetId); fd.append("stickySessionKey", JSON.stringify({}));
   const b = await fetch(root + "/bootstrapSession/sessions/" + sid, { method: "POST", body: fd, headers: { "User-Agent": UA, Accept: "text/javascript" } });
   const txt = await b.text();
+  if (b.status !== 200) log("bootstrap headers: " + JSON.stringify(Object.fromEntries(b.headers)).slice(0, 600));
   log("\n## " + wb + "/" + view + ": start " + r.status + ", sheetId " + cfg.sheetId + ", bootstrap " + b.status + " " + txt.length + "B");
   const [info, data] = splitResp(txt);
   if (!info) { log("could not parse bootstrap: " + peek(txt, 400)); return null; }
