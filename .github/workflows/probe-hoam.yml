@@ -1,0 +1,48 @@
+# One-time probe, branch probe-hoam only: where the Atlanta Fed HOAM "Cost Breakdown" data
+# comes from, and what columns the three HOAM Excel files have. Posts the results as an issue.
+name: Probe HOAM cost data
+
+on:
+  push:
+    branches: [probe-hoam]
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Tools
+        run: |
+          mkdir -p out
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+          pip install openpyxl
+      - name: Open the page and click Cost Breakdown
+        run: node tools/probe/hoam-probe.js || true
+      - name: Columns of the three files
+        run: |
+          B=https://www.atlantafed.org/-/media/Project/Atlanta/FRBA/Documents/research-and-data/data/hoam
+          for f in HOAM_US_Affordability_Index HOAM_CBSA_Data HOAM_County_Data; do
+            curl -sSL -A "Mozilla/5.0" -o out/$f.xlsx "$B/$f.xlsx" -w "$f: %{http_code} %{size_download} bytes\n" || true
+          done | tee out/dl.txt
+          python3 tools/probe/xlsx-cols.py out/*.xlsx > out/cols.md 2>&1 || true
+          cat out/cols.md
+      - name: Post the results
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require("fs");
+            const rd = (f) => (fs.existsSync(f) ? fs.readFileSync(f, "utf8") : "(missing)");
+            const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+            let body = "One-time probe of the Atlanta Fed HOAM page. [Run](" + run + ")\n\n## Files\n```\n" + rd("out/dl.txt") + "\n```\n" + rd("out/cols.md") + "\n\n" + rd("out/page.md");
+            if (body.length > 64000) body = body.slice(0, 64000) + "\n…(cut)";
+            await github.rest.issues.create({ ...context.repo, title: "Probe: HOAM cost breakdown data", body });
