@@ -8,12 +8,15 @@ const UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/6
 const H = "https://public.tableau.com";
 // a tiny cookie jar, as a phone's web stack would keep (Tableau routes a session by cookie)
 const JAR = {};
+let GSH = null; // Tableau's sticky-routing header: later calls must reach the same server
 const _fetch = global.fetch;
 global.fetch = async (u, o) => {
   o = o || {}; o.headers = Object.assign({}, o.headers || {});
   const ck = Object.entries(JAR).map(([k, v]) => k + "=" + v).join("; ");
   if (ck) o.headers.Cookie = ck;
+  if (GSH && /\/vizql\//.test(u) && !/startSession/.test(u)) o.headers["global-session-header"] = GSH;
   const r = await _fetch(u, o);
+  if (/startSession/.test(u) && r.headers.get("global-session-header")) GSH = r.headers.get("global-session-header");
   const sc = r.headers.getSetCookie ? r.headers.getSetCookie() : [];
   sc.forEach((c) => { const kv = c.split(";")[0]; const i = kv.indexOf("="); if (i > 0) JAR[kv.slice(0, i).trim()] = kv.slice(i + 1); });
   return r;
@@ -98,7 +101,7 @@ async function session(wb, view) {
   const t0 = await r.text();
   let cfg = null; try { cfg = JSON.parse(t0); } catch (e) {}
   if (!cfg || !cfg.sessionid) { log("startSession " + r.status + " " + t0.length + "B: " + peek(t0, 400) + (cfg ? " keys: " + Object.keys(cfg).join(",") : "")); return null; }
-  log("startSession " + r.status + ": vizql_root " + cfg.vizql_root + " sheetId " + cfg.sheetId + " sessionid " + cfg.sessionid + " cookies " + Object.keys(JAR).join(","));
+  log("startSession " + r.status + ": vizql_root " + cfg.vizql_root + " sheetId " + cfg.sheetId + " sessionid " + cfg.sessionid + " cookies " + Object.keys(JAR).join(",") + " routing " + (GSH ? "yes" : "no"));
   const root = H + cfg.vizql_root, sid = cfg.sessionid;
   const fd = new FormData();
   fd.append("sheet_id", cfg.sheetId);
