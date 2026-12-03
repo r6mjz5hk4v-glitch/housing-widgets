@@ -79,12 +79,14 @@ function showWorksheets(D, data, label) {
   });
 }
 async function session(wb, view) {
-  const u = H + "/views/" + wb + "/" + view + "?:embed=y&:showVizHome=no";
-  const r = await fetch(u, { headers: { "User-Agent": UA } });
-  const html = await r.text();
-  const m = html.match(/<textarea[^>]*id="tsConfigContainer"[^>]*>([\s\S]*?)<\/textarea>/);
-  if (!m || !m[1].trim()) { log("no usable tsConfigContainer (" + r.status + ", " + html.length + "B): " + peek(html.replace(/<script[\s\S]*?<\/script>/g, ""), 400)); return null; }
-  const cfg = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
+  // newer Tableau Public: the page shell no longer carries the config; the viewer asks for it
+  const u = H + "/vizql/w/" + wb + "/v/" + view + "/startSession/viewing?:embed=y&:showVizHome=n&:tabs=y&:toolbar=bottom&:device=default&navType=0&navSrc=Opt";
+  await fetch(H + "/views/" + wb + "/" + view + "?:embed=y&:showVizHome=n", { headers: { "User-Agent": UA } }).catch(() => {});
+  const r = await fetch(u, { method: "POST", headers: { "User-Agent": UA, Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" }, body: "" });
+  const t0 = await r.text();
+  let cfg = null; try { cfg = JSON.parse(t0); } catch (e) {}
+  if (!cfg || !cfg.sessionid) { log("startSession " + r.status + " " + t0.length + "B: " + peek(t0, 400) + (cfg ? " keys: " + Object.keys(cfg).join(",") : "")); return null; }
+  log("startSession " + r.status + ": vizql_root " + cfg.vizql_root + " sheetId " + cfg.sheetId);
   const root = H + cfg.vizql_root, sid = cfg.sessionid;
   const fd = new FormData();
   fd.append("sheet_id", cfg.sheetId);
@@ -97,7 +99,7 @@ async function session(wb, view) {
   fd.append("allowAutogenWorksheetPhoneLayouts", "false"); fd.append("sheetName", cfg.sheetId); fd.append("stickySessionKey", JSON.stringify({}));
   const b = await fetch(root + "/bootstrapSession/sessions/" + sid, { method: "POST", body: fd, headers: { "User-Agent": UA, Accept: "text/javascript" } });
   const txt = await b.text();
-  log("\n## " + wb + "/" + view + ": page " + r.status + ", sheetId " + cfg.sheetId + ", bootstrap " + b.status + " " + txt.length + "B");
+  log("\n## " + wb + "/" + view + ": start " + r.status + ", sheetId " + cfg.sheetId + ", bootstrap " + b.status + " " + txt.length + "B");
   const [info, data] = splitResp(txt);
   if (!info) { log("could not parse bootstrap: " + peek(txt, 400)); return null; }
   return { root, sid, cfg, info, data };
