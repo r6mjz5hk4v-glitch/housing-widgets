@@ -1,5 +1,5 @@
 {
- "updated": "Dec 1, 2026",
+ "updated": "Dec 2, 2026",
  "files": [
   {
    "name": "Setup",
@@ -296,8 +296,12 @@
     "metro"
    ],
    "sig": "// Housing Affordability Gap for Scriptable",
-   "hash": "45abd277",
+   "hash": "d11951d8",
    "notes": [
+    {
+     "d": "2026-12-02",
+     "t": "What it costs each month now works, for the U.S.: principal & interest, property tax, insurance and PMI, read from the Atlanta Fed's dashboard once each time they post new data, with a matching PDF slide. If a read fails, it keeps the last numbers and says why in orange."
+    },
     {
      "d": "2026-12-01",
      "t": "Fixes: your home metro now matches by state too (Austin, TX, not Austin, MN), and the cost breakdown fills in on the next open instead of waiting up to 12 hours."
@@ -305,10 +309,6 @@
     {
      "d": "2026-12-01",
      "t": "New section, What it costs each month: the monthly cost of owning the median home split into principal & interest, property tax, insurance and PMI, for the U.S. or your metro, plus a matching PDF slide. If the Atlanta Fed file doesn't include those pieces, it says so and lists what the file has. The first open after updating downloads the files again once."
-    },
-    {
-     "d": "2026-11-23",
-     "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
     }
    ]
   },

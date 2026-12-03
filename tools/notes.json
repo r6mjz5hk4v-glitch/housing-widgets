@@ -357,6 +357,10 @@
  ],
  "AffordabilityGapWidget.js": [
   {
+    "d": "2026-12-02",
+    "t": "What it costs each month now works, for the U.S.: principal & interest, property tax, insurance and PMI, read from the Atlanta Fed's dashboard once each time they post new data, with a matching PDF slide. If a read fails, it keeps the last numbers and says why in orange."
+  },
+  {
     "d": "2026-12-01",
     "t": "Fixes: your home metro now matches by state too (Austin, TX, not Austin, MN), and the cost breakdown fills in on the next open instead of waiting up to 12 hours."
   },
