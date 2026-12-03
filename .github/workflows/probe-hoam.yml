@@ -22,8 +22,17 @@ jobs:
       - name: Tools
         run: |
           mkdir -p out
-      - name: Read Cost Breakdown from Tableau Public with plain HTTP
-        run: node tools/probe/tableau-probe.js || true
+      - name: Test tools
+        working-directory: tools/test
+        run: |
+          npm ci --no-audit --no-fund
+          npm install --no-save --no-audit --no-fund playwright@1.63.0
+          npx playwright install --with-deps chromium
+      - name: Affordability Gap in the app, live internet
+        working-directory: tools/test
+        run: |
+          NET=live node run-widget.js AffordabilityGapWidget.js app ../../out/aff.json || true
+          cd ../.. && node tools/probe/live-aff.js out/aff.json || true
       - name: Post the results
         if: always()
         uses: actions/github-script@v7
@@ -34,4 +43,4 @@ jobs:
             const run = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
             let body = "Probe #2: HOAM Cost Breakdown via Tableau Public. [Run](" + run + ")\n\n" + rd("out/tableau.md");
             if (body.length > 64000) body = body.slice(0, 64000) + "\n…(cut)";
-            await github.rest.issues.create({ ...context.repo, title: "Probe 2: HOAM cost breakdown via Tableau", body });
+            await github.rest.issues.create({ ...context.repo, title: "Probe 3: Affordability Gap live cost read", body });
