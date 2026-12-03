@@ -12,6 +12,7 @@ async function csvTries() {
   log("## 1. CSV download links");
   const austin = encodeURIComponent("Austin-Round Rock-San Marcos, TX");
   const urls = [
+    "/views/HOAMNationalView/Affordability.csv",
     "/views/HOAMNationalView/CostBreakdown.csv",
     "/views/HOAMNationalView/CostBreakdown.csv?:showVizHome=no",
     "/views/HOAMNationalView/NationalCostDecompWS.csv",
@@ -82,7 +83,7 @@ async function session(wb, view) {
   const r = await fetch(u, { headers: { "User-Agent": UA } });
   const html = await r.text();
   const m = html.match(/<textarea[^>]*id="tsConfigContainer"[^>]*>([\s\S]*?)<\/textarea>/);
-  if (!m) { log("no tsConfigContainer (" + r.status + ", " + html.length + "B): " + peek(html, 300)); return null; }
+  if (!m || !m[1].trim()) { log("no usable tsConfigContainer (" + r.status + ", " + html.length + "B): " + peek(html.replace(/<script[\s\S]*?<\/script>/g, ""), 400)); return null; }
   const cfg = JSON.parse(m[1].replace(/&quot;/g, '"').replace(/&amp;/g, "&"));
   const root = H + cfg.vizql_root, sid = cfg.sessionid;
   const fd = new FormData();
@@ -129,12 +130,21 @@ function controls(S) {
   log("\n## 2. The page's own Tableau session");
   for (const wb of ["HOAMNationalView", "HOAMMetroView"]) {
     try {
-      const S = await session(wb, "CostBreakdown");
+      const S = await session(wb, "Affordability");
       if (!S) continue;
       const D = dict(findAll(S.data, "dataSegments")[0] && findAll(S.data, "dataSegments")[0].v);
+      const tabs = findAll(S.info, "sheetName").map((x) => x.v);
+      log("tabs/sheets: " + Array.from(new Set(tabs)).join(" ; "));
+      const G = await cmd(S, "goto-sheet", { sheet: "Cost Breakdown" });
+      log("goto-sheet Cost Breakdown → " + G.status + " " + G.text.length + "B " + (G.json ? "" : peek(G.text, 300)));
+      if (G.json) {
+        const segs = findAll(G.json, "dataSegments");
+        segs.forEach((sg) => Object.entries(dict(sg.v)).forEach(([k, v]) => { (D[k] = D[k] || []).push(...v); }));
+        S.info = G.json;
+      }
       log("data dictionary types: " + Object.entries(D).map(([k, v]) => k + " " + v.length).join(", "));
       const C = controls(S);
-      showWorksheets(D, S.data, "bootstrap");
+      showWorksheets(D, S.info, "Cost Breakdown");
       if (wb === "HOAMMetroView") {
         log("\n## 3. Picking Austin in the metro session");
         const want = "Austin-Round Rock-San Marcos, TX";
