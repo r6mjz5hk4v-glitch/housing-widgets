@@ -143,6 +143,60 @@ function controls(S) {
   return { gfn: Array.from(gfn) };
 }
 
+function segsOf(o) {
+  const all = {};
+  findAll(o, "dataSegments").forEach((f) => Object.entries(f.v || {}).forEach(([k, seg]) => { all[k] = seg; }));
+  return all;
+}
+function dictFrom(segMaps) {
+  const merged = {};
+  segMaps.forEach((m) => Object.entries(m).forEach(([k, v]) => { merged[k] = v; }));
+  const keys = Object.keys(merged).sort((a, b) => +a - +b);
+  const D = {};
+  keys.forEach((k) => (merged[k].dataColumns || []).forEach((c) => { (D[c.dataType] = D[c.dataType] || []).push(...c.dataValues); }));
+  return { D, keys };
+}
+function table(D, pcd) {
+  const W = decodeWs(D, pcd);
+  const pick = (re) => Object.keys(W).find((k) => re.test(k));
+  const K = { pi: pick(/Pni Mo/), tax: pick(/Proptax Mo/), ins: pick(/Homeinsyr Mo/), pmi: pick(/PMI old mo/), tot: pick(/Totalcost Mo/), m: pick(/^MONTH\(Month\)/), cb: pick(/Cbsaname/) };
+  return { W, K };
+}
+function check(D, pcd, label) {
+  try {
+    const { W, K } = table(D, pcd);
+    const n = (W[K.tot] || []).length;
+    let ok = 0, tried = 0;
+    const rows = [];
+    for (let i = 0; i < n; i++) {
+      const p = [K.pi, K.tax, K.ins, K.pmi].map((k) => +W[k][i]), t = +W[K.tot][i];
+      if (p.every(isFinite) && t > 0) { tried++; if (Math.abs(p.reduce((a, b) => a + b, 0) / t - 1) < 0.01) ok++; }
+      rows.push([String(W[K.m][i]).slice(0, 7), W[K.cb] ? W[K.cb][i] : "", ...[K.pi, K.tax, K.ins, K.pmi, K.tot].map((k) => Math.round(+W[k][i] * 100) / 100)].join(" | "));
+    }
+    log("- " + label + ": " + n + " rows, pieces add up to the total in " + ok + "/" + tried);
+    return { ok, tried, rows };
+  } catch (e) { log("- " + label + ": " + e.message); return { ok: 0, tried: 1, rows: [] }; }
+}
+function best(segSets, pcd, name) {
+  let top = null;
+  segSets.forEach(([label, maps]) => {
+    const { D, keys } = dictFrom(maps);
+    const r = check(D, pcd, name + " · dictionary " + label + " (segments " + keys.join(",") + ")");
+    if (!top || r.ok / Math.max(1, r.tried) > top.ok / Math.max(1, top.tried)) top = Object.assign(r, { label });
+  });
+  if (top && top.rows.length) log("best (" + top.label + "), newest and oldest rows: month | metro | P&I | tax | ins | PMI | total\n```\n" + top.rows.slice(0, 4).join("\n") + "\n…\n" + top.rows.slice(-2).join("\n") + "\n```");
+  return top;
+}
+function filtersIn(o) {
+  const fs_ = [];
+  findAll(o, "categoricalFilter").forEach((f) => {
+    const v = f.v || {};
+    const dom = findAll(v, "label").map((x) => x.v).filter((x) => typeof x === "string");
+    fs_.push({ fn: v.fn, caption: v.fieldCaption || v.caption, n: dom.length, sample: dom.slice(0, 4), austin: dom.filter((d) => /^Austin/.test(d)), sel: findAll(v, "isSelected").length });
+  });
+  return fs_;
+}
+
 (async () => {
   await csvTries();
   log("\n## 2. The page's own Tableau session");
@@ -150,40 +204,34 @@ function controls(S) {
     try {
       const S = await session(wb, "Affordability");
       if (!S) continue;
-      const D = dict(findAll(S.data, "dataSegments")[0] && findAll(S.data, "dataSegments")[0].v);
-      const tabs = findAll(S.info, "sheetName").map((x) => x.v);
-      log("tabs/sheets: " + Array.from(new Set(tabs)).join(" ; "));
+      const boot = segsOf(S.data);
       const G = await cmd(S, "goto-sheet", { sheet: "Cost Breakdown" });
-      log("goto-sheet Cost Breakdown → " + G.status + " " + G.text.length + "B " + (G.json ? "" : peek(G.text, 300)));
-      if (G.json) {
-        const segs = findAll(G.json, "dataSegments");
-        segs.forEach((sg) => Object.entries(dict(sg.v)).forEach(([k, v]) => { (D[k] = D[k] || []).push(...v); }));
-        S.info = G.json;
-      }
-      log("data dictionary types: " + Object.entries(D).map(([k, v]) => k + " " + v.length).join(", "));
-      const C = controls(S);
-      showWorksheets(D, S.info, "Cost Breakdown");
+      log("goto-sheet Cost Breakdown → " + G.status + " " + G.text.length + "B");
+      if (!G.json) { log(peek(G.text, 300)); continue; }
+      const go = segsOf(G.json);
+      const pcd = findAll(G.json, "paneColumnsData").map((x) => x.v).find((v) => (v.vizDataColumns || []).some((c) => /Pni Mo/.test(c.fieldCaption || "")));
+      if (!pcd) { log("no Cost Breakdown worksheet data"); continue; }
+      const top = best([["bootstrap+goto", [boot, go]], ["goto only", [go]], ["bootstrap only", [boot]]], pcd, wb);
       if (wb === "HOAMMetroView") {
         log("\n## 3. Picking Austin in the metro session");
+        const F = filtersIn(G.json).concat(filtersIn(S.info || {}));
+        F.forEach((f) => log("- filter `" + f.fn + "` (" + f.caption + "): " + f.n + " values, e.g. " + f.sample.join(" ; ") + (f.austin.length ? " · Austin: " + f.austin.join(" ; ") : "")));
         const want = "Austin-Round Rock-San Marcos, TX";
-        const cands = C.gfn.filter((g) => /cbsa|metro|msa|area|name/i.test(g));
-        log("candidate fields: " + cands.join(" ; "));
-        for (const g of cands.slice(0, 6)) {
-          for (const [kind, fields] of [
-            ["categorical-filter", { visualIdPresModel: { worksheet: "Metro Cost Decomp", dashboard: "Cost Breakdown" }, globalFieldName: g, membershipTarget: "filter", filterValues: [want], filterUpdateType: "filter-replace" }],
-            ["set-parameter-value", { globalFieldName: g, valueString: want, useUsLocale: "false" }],
-          ]) {
-            const R = await cmd(S, kind, fields);
-            log("- " + kind + " on `" + g + "` → " + R.status + " " + R.text.length + "B " + (R.json ? "" : peek(R.text, 200)));
-            if (R.json) {
-              const segs = findAll(R.json, "dataSegments")[0];
-              Object.entries(dict(segs && segs.v)).forEach(([k, v]) => { (D[k] = D[k] || []).push(...v); });
-              const pc = findAll(R.json, "paneColumnsData");
-              if (pc.length) { showWorksheets(D, R.json, kind + " " + g); }
-              const err = findAll(R.json, "commandReturn").map((c) => JSON.stringify(c.v).slice(0, 200));
-              if (!pc.length) log("  no worksheet data in reply; " + err.join(" "));
-            }
-          }
+        const fl = F.find((f) => f.austin.length) || F.find((f) => /cbsa|metro/i.test(String(f.fn) + f.caption));
+        if (!fl) { log("no metro filter found"); continue; }
+        const val = fl.austin.find((a) => /TX/.test(a)) || want;
+        for (const [kind, fields] of [
+          ["dashboard-categorical-filter", { dashboard: "Cost Breakdown", globalFieldName: fl.fn, membershipTarget: "filter", filterValues: [val], filterUpdateType: "filter-replace" }],
+          ["categorical-filter", { visualIdPresModel: { worksheet: "Metro Cost Decomp", dashboard: "Cost Breakdown" }, globalFieldName: fl.fn, membershipTarget: "filter", filterValues: [val], filterUpdateType: "filter-replace" }],
+        ]) {
+          const R = await cmd(S, kind, fields);
+          log("- " + kind + " `" + val + "` → " + R.status + " " + R.text.length + "B" + (R.json ? "" : " " + peek(R.text, 200)));
+          if (!R.json) continue;
+          const segR = segsOf(R.json);
+          const pc2 = findAll(R.json, "paneColumnsData").map((x) => x.v).find((v) => (v.vizDataColumns || []).some((c) => /Pni Mo/.test(c.fieldCaption || "")));
+          if (!pc2) { log("  no worksheet data in the reply"); continue; }
+          best([["all", [boot, go, segR]], ["goto+reply", [go, segR]], ["reply only", [segR]]], pc2, "Austin");
+          break;
         }
       }
     } catch (e) { log("session failed for " + wb + ": " + e.stack); }
