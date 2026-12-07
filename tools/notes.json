@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "Repo stress gets a \"How to read\" key written for warehouse lines: six patterns from cash glut to funding squeeze, what each means for cost, capacity and renewal terms, a $ scale on $100M, and a tag saying which pattern today fits. The PDF repo slide gets the same key."
+  },
+  {
+   "d": "2026-12-06",
    "t": "The widget's sparkline now runs past today: a dashed line shows where futures put the 30-day average through the next two Fed meetings (the gray text line is gone). Repo charts: right axis fits, the IORB tag sits beside its zero, quarter-ends become small marks on long ranges, and the note explains how to read them."
   },
   {
