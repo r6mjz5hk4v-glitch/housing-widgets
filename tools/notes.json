@@ -123,6 +123,10 @@
  ],
  "Sofr30Widget.js": [
   {
+   "d": "2026-12-06",
+   "t": "Big upgrade: a release schedule at the top; right of today, where fed funds futures put SOFR over the next 8 Fed meetings plus the Fed's median dots, with \"how the call has moved\" tables; Fed decisions as ticks; new sections for SOFR inside the Fed's range and repo stress; a 3-slide PDF. The widget adds a small gray line with the futures-implied SOFR after the next meeting."
+  },
+  {
    "d": "2026-11-23",
    "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
   },

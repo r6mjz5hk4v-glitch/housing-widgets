@@ -506,6 +506,7 @@ function widgetSpec(d) {
     staleDate: d.stale ? throughLabel(d, true) : null,
     rightSub: "bps",
     value: `${last.v.toFixed(2)}%`,
+    nextLine: faceNext(),
     clock: postClock(d),
   };
 }
@@ -527,7 +528,10 @@ function detailPayload(d) {
       "over a rolling 30 days, published by the New York Fed. It's the usual index for " +
       "adjustable-rate mortgages. Changes are shown in basis points. Tap an average in the legend " +
       "to hide or show it. Pinch the chart to zoom in time, drag with two fingers to pan, and " +
-      "double-tap to go back to the last range button. Source: FRED." +
+      "double-tap to go back to the last range button. When the chart ends today, the part right of " +
+      "today shows where fed funds futures put the 30-day average over the next eight Fed meetings " +
+      "(dashed) and the Fed's median dots (circles), both moved onto SOFR; hold it to read a day. " +
+      "Ticks along the bottom are Fed decisions (green cut, red hike, gray hold). Source: FRED." +
       (d.stale ? " Showing cached data; the last fetch failed." : ""),
   };
 }
@@ -794,8 +798,19 @@ function renderWidget(spec) {
   // and iOS lets it take the full content width instead of shrinking it.
   w.addSpacer(5);
 
-  const img = w.addImage(drawChart(spec.pts, 136, 66, spec.hex));
+  const img = w.addImage(drawChart(spec.pts, 136, spec.nextLine ? 52 : 66, spec.hex));
   img.centerAlignImage();
+  // the futures-implied SOFR after the next Fed meeting, small and gray
+  if (spec.nextLine) {
+    w.addSpacer(2);
+    const nr = w.addStack();
+    nr.addSpacer();
+    const nt = nr.addText(spec.nextLine);
+    nt.font = Font.semiboldSystemFont(11);
+    nt.textColor = new Color(GRAY);
+    nt.lineLimit = 1;
+    nt.minimumScaleFactor = 0.7;
+  }
 
   // Big value, right-aligned (with the clock bottom-left when it lives here)
   const r3 = w.addStack();
@@ -1209,11 +1224,74 @@ async function handleShare(req) {
 
 // While the full-screen view is open, pick up Share taps from the page.
 // Anything that can't be shown over the open view is shared once it closes.
+// ---------- Fix panel: script side (shared) ----------
+// The release schedule's Fix panel asks through window.__takeFix (Retry now, Copy
+// report) and window.__takeOpen (Open the source). Each widget's full view sets
+// FIX_RETRY to a function that refreshes everything and updates the page; while it
+// runs, FIX_FORCE (and FRED_FORCE, where a widget asks FRED) skip "checked recently".
+// tools/fix_kit_script.js is the master copy; tools/sync_fix_kit.py puts it in each widget.
+let FIX_FORCE = false;
+let FIX_RETRY = null;
+// the publisher's page for a schedule row, by its name (FRED rows carry their own)
+const FIX_PAGES = [
+  [/^NY Fed household debt/, "https://www.newyorkfed.org/microeconomics/hhdc"],
+  [/^Freddie Mac delinquency/, "https://www.freddiemac.com/investors/financials/monthly-volume-summaries"],
+  [/^MBA forecast/, "https://www.mba.org/news-and-research/forecasts-and-commentary"],
+  [/^MBA weekly/, "https://www.mba.org/news-and-research/newsroom"],
+  [/^NY Fed housing survey/, "https://www.newyorkfed.org/microeconomics/sce/housing"],
+  [/^NY Fed survey: job/, "https://www.newyorkfed.org/microeconomics/sce/labor"],
+  [/^Pro forecasters/, "https://www.philadelphiafed.org/surveys-and-data/real-time-data-research/survey-of-professional-forecasters"],
+  [/^Closings \(Zillow\)/, "https://www.zillow.com/research/data/"],
+  [/^Treasury yields/, "https://www.federalreserve.gov/releases/h15/"],
+  [/^Layoffs in the news/, "https://www.gdeltproject.org/"],
+  [/^Optimal Blue/, "https://fred.stlouisfed.org/series/OBMMIC30YF"],
+  [/^Freddie Mac 30-yr/, "https://fred.stlouisfed.org/series/MORTGAGE30US"],
+  [/^MOVE index/, "https://finance.yahoo.com/quote/%5EMOVE/"],
+  [/^For-sale starts/, "https://www.census.gov/construction/nrc/index.html"],
+  [/^Stock prices|^Market caps/, "https://finance.yahoo.com/"],
+  [/^Shares outstanding/, "https://www.sec.gov/edgar/search/"],
+];
+function fixPages(rows) {
+  (rows || []).forEach((r) => {
+    if (r.page) return;
+    if (r.series) { r.page = "https://fred.stlouisfed.org/series/" + r.series; return; }
+    const hit = FIX_PAGES.find((p) => p[0].test(r.name || ""));
+    if (hit) r.page = hit[1];
+  });
+  return rows;
+}
+// one look at the page: answer a Fix request or an Open-the-source tap
+async function fixPoll(wv) {
+  let fx = null;
+  try { fx = await wv.evaluateJavaScript("window.__takeFix ? window.__takeFix() : null"); } catch (e) {}
+  if (fx) {
+    let req = {};
+    try { req = JSON.parse(fx); } catch (e) {}
+    let res = { key: req.key, ok: true };
+    if (req.action === "copy") { Pasteboard.copyString(String(req.text || "").replace("__FIX_NAME__", () => Script.name())); res.msg = "Copied. Paste it to Claude."; }
+    else if (req.action === "retry") {
+      if (!FIX_RETRY) res = { key: req.key, ok: false, msg: "Retry works once the page has finished its first load; try again in a moment." };
+      else {
+        FIX_FORCE = true;
+        try { FRED_FORCE = true; } catch (e) {}
+        try { await FIX_RETRY(); res.after = true; }
+        catch (e) { res = { key: req.key, ok: false, msg: "Retry failed: " + String((e && e.message) || e).slice(0, 160) }; }
+        finally { FIX_FORCE = false; try { FRED_FORCE = false; } catch (e) {} }
+      }
+    }
+    try { await wv.evaluateJavaScript(`window.fixDone && window.fixDone(${JSON.stringify(res)});0`); } catch (e) {}
+  }
+  let u = null;
+  try { u = await wv.evaluateJavaScript("window.__takeOpen ? window.__takeOpen() : null"); } catch (e) {}
+  if (u) { try { await Safari.openInApp(u, false); } catch (e) { try { Safari.open(u); } catch (e2) {} } }
+}
+// ---------- end Fix panel (script) ----------
 async function sharePoller(wv, isOpen) {
   const later = [];
   while (isOpen()) {
     await sleep(600);
     if (!isOpen()) break;
+    await fixPoll(wv);
     let raw = null;
     try {
       raw = await wv.evaluateJavaScript("window.__takeShare ? window.__takeShare() : null");
@@ -1256,6 +1334,290 @@ async function presentWithSharing(wv, background) {
 // ---------- Detail view (shown when the script runs in the app) ----------
 // Note: the page script below avoids backticks, backslashes and dollar-brace
 // on purpose, because the whole page lives inside a template literal.
+const PRINT_PAGE_JS = `
+// Share as PDF: 16:9 slides for the dates on screen. 1) the 30-day average with FOMC
+// decisions and, when the chart ends today, the futures path and the Fed's dots, with
+// tables beside it; 2) SOFR inside the Fed's range; 3) repo stress, two charts side by side.
+// Each has a headline that states the point and a dark banner crediting the sources.
+window.printPdf = function (jsPDF, fonts) {
+  var W = 792, H = 445.5;
+  var doc = new jsPDF({ unit: "pt", format: [W, H], orientation: "landscape" });
+  var FACE = "helvetica";
+  if (fonts && fonts.regular && fonts.bold) {
+    doc.addFileToVFS("Narrow-Regular.ttf", fonts.regular); doc.addFont("Narrow-Regular.ttf", "Narrow", "normal");
+    doc.addFileToVFS("Narrow-Bold.ttf", fonts.bold); doc.addFont("Narrow-Bold.ttf", "Narrow", "bold");
+    FACE = "Narrow";
+  }
+  var INK = [28, 28, 30], GRY = [110, 110, 115], RULE = [222, 222, 226];
+  var CPATH = [90, 90, 96], CPINK = [214, 60, 130], CCYAN = [0, 140, 200], CGOLD = [196, 140, 0], CORNG = [222, 120, 0], CPURP = [140, 64, 196], CTEAL = [0, 150, 160], CBAND = [94, 92, 230];
+  var MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+  var AP = String.fromCharCode(8217);
+  function font(bold, size, c) { doc.setFont(FACE, bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(c[0], c[1], c[2]); }
+  function longDate(iso) { var p = iso.split("-"); return MON[+p[1] - 1] + " " + (+p[2]) + ", " + p[0]; }
+  function my(iso) { return MON[+iso.slice(5, 7) - 1] + " " + AP + iso.slice(2, 4); }
+  var P = pts.slice(), first = P[0], last = P[P.length - 1], n = P.length;
+  var endsNow = last.date === D.pts[D.pts.length - 1].date;
+  var days = (Date.parse(last.date) - Date.parse(first.date)) / 86400000;
+  var custom = !document.querySelector("#seg button.on");
+  var period = !endsNow ? "From " + longDate(first.date) + " to " + longDate(last.date)
+    : custom ? "Over the Period Shown"
+    : days <= 10 ? "Over the Past Week" : days <= 45 ? "Over the Past Month" : days <= 120 ? "Over the Past 3 Months" : days <= 240 ? "Over the Past 6 Months" : days <= 500 ? "Over the Past Year" : "Over the Past 5 Years";
+  var span = longDate(first.date) + " to " + longDate(last.date);
+  var t0 = tOf(first.date), t1 = tOf(last.date);
+  var hasX = !!(X && XB.on && XB.on.k.length);
+  var hasRange = hasX && XB.lo.k.length && XB.iorb.k.length, hasRepo = hasX && XB.iorb.k.length && (XB.res.k.length || XB.rrp.k.length);
+  var pages = 1 + (hasRange ? 1 : 0) + (hasRepo ? 1 : 0);
+
+  function headline(text) {
+    var size = 21, lines;
+    do { font(true, size, INK); lines = doc.splitTextToSize(text, W - 72); size -= 1; } while (lines.length > 1 && size > 15);
+    doc.text(lines, 36, 42);
+    return 42 + (lines.length - 1) * (size + 4);
+  }
+  function titles(top, title, sub, cx) {
+    font(true, 11.5, INK); doc.text(title, cx, top + 30, { align: "center" });
+    font(false, 9.5, GRY); doc.text(sub, cx, top + 43, { align: "center" });
+  }
+  function nice(range, target) {
+    var raw = range / (target || 5), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p;
+    return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p;
+  }
+  function scale(vals, minSpan) {
+    var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    if (hi - lo < minSpan) { var mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+    var st = nice(hi - lo, 5); lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi === lo) hi = lo + st;
+    return { lo: lo, hi: hi, st: st };
+  }
+  // a chart box on calendar time: grid, left-axis labels, month or year ticks
+  function tframe(top, L, R, a, b, sc, fmt, xOf) {
+    var F = { L: L, R: R, T: top + 58, B: H - 92 };
+    F.X = xOf || function (t) { return L + (t - a) / Math.max(1, b - a) * (R - L); };
+    F.Y = function (v) { return F.B - (v - sc.lo) / (sc.hi - sc.lo) * (F.B - F.T); };
+    doc.setLineWidth(0.5);
+    for (var v = sc.lo; v <= sc.hi + sc.st / 2; v += sc.st) {
+      var zero = Math.abs(v) < sc.st / 1000;
+      if (zero) doc.setDrawColor(150, 150, 155); else doc.setDrawColor(RULE[0], RULE[1], RULE[2]);
+      doc.line(F.L, F.Y(v), F.R, F.Y(v));
+      font(false, 8.5, GRY); doc.text(fmt(v), F.L - 6, F.Y(v) + 3, { align: "right" });
+    }
+    doc.setDrawColor(150, 150, 155); doc.line(F.L, F.B, F.R, F.B);
+    return F;
+  }
+  function dateTicks(F, a, b, minGap) {
+    var months = (b - a) / (30.4 * DAY), lastX = -99, d = new Date(a);
+    d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1, 12));
+    var stepM = months > 30 ? 12 : months > 14 ? 3 : 1;
+    if (stepM === 12) d = new Date(Date.UTC(d.getUTCFullYear() + (d.getUTCMonth() ? 1 : 0), 0, 1, 12));
+    for (; d.getTime() <= b; d = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + stepM, 1, 12))) {
+      if (stepM === 3 && d.getUTCMonth() % 3) continue;
+      var x = F.X(d.getTime());
+      if (x - lastX < (minGap || 40) || x < F.L + 8 || x > F.R - 8) continue;
+      var lab = stepM === 12 ? String(d.getUTCFullYear()) : MON[d.getUTCMonth()] + (d.getUTCMonth() === 0 || months > 10 ? " " + AP + String(d.getUTCFullYear()).slice(2) : "");
+      doc.setDrawColor(150, 150, 155); doc.line(x, F.B, x, F.B + 3);
+      font(false, 8.5, GRY); doc.text(lab, x, F.B + 13, { align: "center" }); lastX = x;
+    }
+  }
+  function tline(F, arr, c, w, dash) {
+    doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(w); if (doc.setLineJoin) doc.setLineJoin("round");
+    if (dash) doc.setLineDashPattern(dash, 0);
+    for (var i = 1; i < arr.length; i++) doc.line(F.X(arr[i - 1][0]), F.Y(arr[i - 1][1]), F.X(arr[i][0]), F.Y(arr[i][1]));
+    if (dash) doc.setLineDashPattern([], 0);
+  }
+  function endLabels(F, items, dx) {
+    items.sort(function (p, q) { return p.y - q.y; });
+    for (var k = 1; k < items.length; k++) if (items[k].y - items[k - 1].y < 13) items[k].y = items[k - 1].y + 13;
+    items.forEach(function (it) { font(true, 10, it.c); doc.text(it.t, F.R + (dx || 8), it.y + 3.5); });
+  }
+  function legend(F, items, cx) {
+    var y = F.B + 30, total = 0;
+    font(false, 9, INK);
+    items.forEach(function (it) { it.w = doc.getTextWidth(it.t); total += 22 + it.w + 22; });
+    var x = cx - (total - 22) / 2;
+    items.forEach(function (it) {
+      if (it.fill) { doc.setFillColor(it.fill[0], it.fill[1], it.fill[2]); doc.rect(x + 2, y - 7, 12, 8, "F"); }
+      else { doc.setLineWidth(it.lw || 2); doc.setDrawColor(it.c[0], it.c[1], it.c[2]); if (it.dash) doc.setLineDashPattern(it.dash, 0); doc.line(x, y - 3, x + 16, y - 3); doc.setLineDashPattern([], 0); }
+      font(false, 9, INK); doc.text(it.t, x + 22, y); x += 22 + it.w + 22;
+    });
+  }
+  function banner(page, src) {
+    var bh = 44, by = H - bh;
+    doc.setFillColor(28, 28, 30); doc.rect(0, by, W, bh, "F");
+    doc.setFillColor(201, 162, 39); doc.rect(W - 176, by + 6, 2, bh - 12, "F");
+    font(false, 7.2, [235, 235, 240]);
+    doc.text(doc.splitTextToSize(src, W - 176 - 40 - 110), 28, by + 13);
+    font(false, 7.5, [200, 200, 205]);
+    doc.text("Data through " + longDate(last.date), W - 188, by + 20, { align: "right" });
+    doc.text(page + " of " + pages, W - 188, by + 31, { align: "right" });
+    font(true, 12.5, [255, 255, 255]);
+    doc.text("SOFR", W - 162, by + 20);
+    doc.text("30-Day Average", W - 162, by + 34);
+  }
+  function bpsW(v) { var r = Math.round(v); return Math.abs(r) + " bps"; }
+  function series(src, f) {
+    var out = [];
+    src.k.forEach(function (d) { var t = tOf(d); if (t < t0 - 8 * DAY || t > t1) return; var v = f ? f(d, src.o[d]) : src.o[d]; if (v != null && isFinite(v)) out.push([Math.max(t, t0), v]); });
+    return out;
+  }
+  var whiteTxt = function (txt, x, y, c, align) { font(true, 9.5, c); var tw = doc.getTextWidth(txt), x0 = align === "right" ? x - tw : x; doc.setFillColor(255, 255, 255); doc.rect(x0 - 2, y - 9, tw + 4, 12, "F"); doc.text(txt, x0, y); };
+
+  // ---- 1. The 30-day average, FOMC decisions, and where futures and the Fed put it ----
+  var FU = endsNow ? FUTC || futModel() : null, lastV = last.v;
+  var top, chg = Math.round((last.v - first.v) * 100);
+  if (FU) {
+    var lp = FU.pts[FU.pts.length - 1], d1 = Math.round((lp[1] - lastV) * 100), dotEnd = FU.dots.length ? FU.dots[FU.dots.length - 1] : null;
+    var hl1 = "Futures Put 30-Day SOFR at " + lp[1].toFixed(2) + "% by " + my(isoOf(lp[0])) + ", " + (d1 === 0 ? "Even With" : bpsW(d1) + (d1 < 0 ? " Below" : " Above")) + " Today" +
+      (dotEnd ? "; the Fed" + AP + "s Median Dot Implies " + dotEnd.v.toFixed(2) + "%" : "");
+    font(true, 16, INK); // the smallest size headline() tries: if it still wraps, say it shorter
+    if (dotEnd && doc.splitTextToSize(hl1, W - 72).length > 1) hl1 = "Futures Put 30-Day SOFR at " + lp[1].toFixed(2) + "% by " + my(isoOf(lp[0])) + "; the Fed" + AP + "s Dot Implies " + dotEnd.v.toFixed(2) + "%";
+    top = headline(hl1);
+  } else top = headline("30-Day SOFR at " + lastV.toFixed(2) + "%, " + (chg === 0 ? "Unchanged " : (chg > 0 ? "Up " : "Down ") + Math.abs(chg) + " bps ") + period);
+  var withTab = !!(FU && X.path);
+  var L1 = 70, R1 = withTab ? W - 262 : W - 110;
+  titles(top, "30-Day Average SOFR" + (FU ? " and the Path Ahead" : ""), "Daily, % · " + span + (FU ? " · then fed funds futures as SOFR to " + my(isoOf(FU.t1)) : "") + " · ticks: FOMC decisions", (L1 + R1) / 2);
+  var v1 = P.map(function (p) { return p.v; });
+  if (FU) { FU.pts.forEach(function (q) { v1.push(q[1]); }); FU.dots.forEach(function (q) { v1.push(q.v); }); }
+  v1.push(Math.min.apply(null, v1) - 0.04); // room under the lowest point for its label and the meeting ticks
+  var sc1 = scale(v1, 0.3), hW = FU ? (R1 - L1) * 0.62 : R1 - L1;
+  var x1 = function (t) { return t <= t1 ? L1 + (t - t0) / Math.max(1, t1 - t0) * hW : L1 + hW + (t - t1) / (FU.t1 - t1) * (R1 - L1 - hW); };
+  var F1 = tframe(top, L1, R1, t0, FU ? FU.t1 : t1, sc1, function (v) { return v.toFixed(2) + "%"; }, x1);
+  dateTicks({ X: function (t) { return t <= t1 ? x1(t) : -999; }, L: L1, R: L1 + hW, B: F1.B }, t0, t1, 40);
+  // decisions
+  DEC.forEach(function (dc) { var t = tOf(dc.date) + DAY; if (t < t0 || t > t1) return; var c = dc.move > 0 ? [214, 48, 40] : dc.move < 0 ? [30, 160, 70] : [120, 120, 126]; doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(dc.move ? 2 : 1.4); doc.line(F1.X(t), F1.B - (dc.move ? 10 : 7), F1.X(t), F1.B); });
+  tline(F1, P.map(function (p) { return [tOf(p.date), p.v]; }), INK, 2.2);
+  var lx1 = F1.X(t1), ly1 = F1.Y(lastV);
+  if (FU) {
+    doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.6); doc.setLineDashPattern([2, 2], 0); doc.line(lx1, F1.T, lx1, F1.B); doc.setLineDashPattern([], 0);
+    font(false, 8, GRY); doc.text("Ahead", lx1 + 4, F1.T + 8);
+    FU.meets.forEach(function (mt) { var xx = F1.X(tOf(mt.date)); doc.setDrawColor(160, 160, 165); doc.setLineWidth(1); doc.line(xx, F1.B - 5, xx, F1.B); });
+    tline(F1, [[t1, lastV]].concat(FU.pts.filter(function (q, k) { return k % 8 === 0 || k === FU.pts.length - 1; }).map(function (q) { return [q[0], q[1]]; })), CPATH, 1.8, [4, 3]);
+    font(false, 8.5, GRY); doc.text(my(isoOf(FU.t1)), F1.R, F1.B + 13, { align: "right" });
+    var ex1 = F1.X(lp[0]), ey1 = F1.Y(lp[1]);
+    doc.setFillColor(CPATH[0], CPATH[1], CPATH[2]); doc.circle(ex1, ey1, 2.4, "F");
+    whiteTxt("Futures " + lp[1].toFixed(2) + "%", ex1, ey1 + (lp[1] < lastV ? 15 : -8), CPATH, "right");
+    // dot labels: under the dot, running away from today so they don't sit on today's value
+    FU.dots.forEach(function (dt) { var xx = F1.X(dt.t), yy = F1.Y(dt.v), early = xx - lx1 < (F1.R - lx1) / 2; doc.setDrawColor(CPINK[0], CPINK[1], CPINK[2]); doc.setLineWidth(1.6); doc.setFillColor(255, 255, 255); doc.circle(xx, yy, 3.4, "FD"); whiteTxt("Fed " + AP + dt.y.slice(2) + " " + dt.v.toFixed(2) + "%", early ? xx + 2 : xx - 2, yy + 15, CPINK, early ? "left" : "right"); });
+  }
+  doc.setDrawColor(INK[0], INK[1], INK[2]); doc.setLineWidth(1.6); doc.setFillColor(255, 255, 255); doc.circle(lx1, ly1, 3.4, "FD");
+  whiteTxt(lastV.toFixed(2) + "%", lx1 - 7, ly1 - 8, INK, "right");
+  if (!FU) font(false, 8.5, GRY);
+  legend(F1, [{ t: "30-day average", c: INK, lw: 2.2 }].concat(FU ? [{ t: "Futures, as SOFR", c: CPATH, lw: 1.8, dash: [4, 3] }, { t: "Fed dot, as SOFR", c: CPINK, lw: 1.6 }] : [])
+    .concat([{ t: "FOMC ticks: cut green, hike red, hold gray", c: [120, 120, 126], lw: 1.4 }]), W / 2);
+  if (withTab) {
+    var tl = R1 + 34, tr = W - 34, ty = F1.T - 6, cw = 44;
+    font(true, 10.5, INK); doc.text("Futures by Meeting", tl, ty);
+    font(false, 8, GRY); doc.text("Overnight SOFR after each meeting, %", tl, ty + 11);
+    ty += 26;
+    ["Now", "vs 1 mo"].forEach(function (hd, j) { font(true, 8.5, GRY); doc.text(hd, tr - (1 - j) * cw, ty, { align: "right" }); });
+    doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.setLineWidth(0.6); doc.line(tl, ty + 4, tr, ty + 4);
+    X.path.meetings.forEach(function (m, k) {
+      var yy = ty + 16 + k * 13.5, dv = m.mo == null ? null : Math.round((m.sofr - m.mo) * 100);
+      font(k === 0, 9.2, INK); doc.text(my(m.date), tl, yy);
+      doc.text(m.sofr.toFixed(2), tr - cw, yy, { align: "right" });
+      font(false, 9.2, dv == null ? GRY : dv > 0 ? [214, 48, 40] : dv < 0 ? [30, 140, 60] : GRY);
+      doc.text(dv == null ? "-" : (dv > 0 ? "+" : dv < 0 ? "-" : "") + Math.abs(dv), tr, yy, { align: "right" });
+    });
+    ty += 16 + X.path.meetings.length * 13.5 + 14;
+    if (X.dots && X.dots.length) {
+      var y0 = +(X.today || "2026").slice(0, 4), yrs = [String(y0), String(y0 + 1)], rounds = X.dots.slice(-3).reverse();
+      font(true, 10.5, INK); doc.text("Fed" + AP + "s Median Dot", tl, ty);
+      font(false, 8, GRY); doc.text("Fed funds at year-end, %, by round", tl, ty + 11);
+      ty += 26;
+      yrs.forEach(function (y, j) { font(true, 8.5, GRY); doc.text("End " + AP + y.slice(2), tr - (1 - j) * cw, ty, { align: "right" }); });
+      doc.setDrawColor(RULE[0], RULE[1], RULE[2]); doc.line(tl, ty + 4, tr, ty + 4);
+      rounds.forEach(function (r, k) {
+        var yy = ty + 16 + k * 13.5, c = k ? [170, 110, 140] : CPINK;
+        font(!k, 9.2, c); doc.text(my(r.asOf), tl, yy);
+        yrs.forEach(function (y, j) { var v = r.vals[y]; doc.text(v == null ? "-" : v.toFixed(2), tr - (1 - j) * cw, yy, { align: "right" }); });
+      });
+    }
+  }
+  banner(1, "Sources: 30-day average SOFR (SOFR30DAYAVG), Federal Reserve Bank of New York via FRED; FOMC decisions from the Fed" + AP + "s target range (DFEDTARU) and meeting calendar." +
+    (FU ? " Path: CBOT 30-day fed funds futures (prices via Yahoo, " + (X.path.day ? longDate(X.path.day) : "") + "), meeting by meeting as in CME FedWatch, plus SOFR" + AP + "s 20-day average gap to the effective fed funds rate (" + (X.path.spread >= 0 ? "+" : "") + Math.round(X.path.spread * 100) + " bps), averaged over 30 days. Dots: FOMC Summary of Economic Projections median (FEDTARMD), plus SOFR" + AP + "s recent gap to the range midpoint." : ""));
+
+  // ---- 2. SOFR inside the Fed's range ----
+  var pg = 1;
+  if (hasRange) {
+    doc.addPage([W, H], "landscape"); pg++;
+    var onL = onOrBefore(XB.on.o, XB.on.k, last.date), loL = onOrBefore(XB.lo.o, XB.lo.k, last.date), upL = onOrBefore(XB.up.o, XB.up.k, last.date), ioL = onOrBefore(XB.iorb.o, XB.iorb.k, last.date);
+    if (onL && loL && upL && ioL) {
+      var pos = (onL.v - loL.v) / Math.max(0.01, upL.v - loL.v), dI = Math.round((onL.v - ioL.v) * 100);
+      var where = onL.v > upL.v ? "Above the Fed" + AP + "s " : onL.v < loL.v ? "Below the Fed" + AP + "s " : pos >= 0.75 ? "in the Top Quarter of the Fed" + AP + "s " : pos >= 0.5 ? "in the Upper Half of the Fed" + AP + "s " : pos >= 0.25 ? "in the Lower Half of the Fed" + AP + "s " : "in the Bottom Quarter of the Fed" + AP + "s ";
+      top = headline("Overnight SOFR at " + onL.v.toFixed(2) + "%, " + (dI === 0 ? "Even With IORB" : bpsW(dI) + (dI > 0 ? " Above" : " Below") + " IORB") + ", " + where + loL.v.toFixed(2) + "–" + upL.v.toFixed(2) + "% Range");
+    } else top = headline("SOFR Inside the Fed" + AP + "s Target Range");
+    titles(top, "SOFR vs. the Fed" + AP + "s Target Range and Interest on Reserves", "Daily, % · " + span, W / 2);
+    var sOn = series(XB.on), sIo = series(XB.iorb), s30 = P.map(function (p) { return [tOf(p.date), p.v]; }), sLo = series(XB.lo), vals2 = [];
+    sOn.concat(sIo, s30, sLo).forEach(function (q) { vals2.push(q[1]); });
+    XB.up.k.forEach(function (d) { var t = tOf(d); if (t >= t0 && t <= t1) vals2.push(XB.up.o[d]); });
+    var F2 = tframe(top, 70, W - 110, t0, t1, scale(vals2, 0.3), function (v) { return v.toFixed(2) + "%"; });
+    dateTicks(F2, t0, t1, 40);
+    // the band, as daily slivers
+    doc.setFillColor(220, 220, 248);
+    for (var i2 = 1; i2 < sLo.length; i2++) { var u2 = onOrBefore(XB.up.o, XB.up.k, isoOf(sLo[i2 - 1][0])); if (!u2) continue; var xa = F2.X(sLo[i2 - 1][0]), xb = F2.X(sLo[i2][0]); doc.rect(xa, F2.Y(u2.v), Math.max(0.6, xb - xa + 0.3), F2.Y(sLo[i2 - 1][1]) - F2.Y(u2.v), "F"); }
+    tline(F2, sIo, CGOLD, 1.4, [4, 3]);
+    tline(F2, sOn, CCYAN, 1);
+    tline(F2, s30, INK, 2.2);
+    var e2 = [];
+    if (sIo.length) e2.push({ y: F2.Y(sIo[sIo.length - 1][1]), t: "IORB " + sIo[sIo.length - 1][1].toFixed(2) + "%", c: CGOLD });
+    if (sOn.length) e2.push({ y: F2.Y(sOn[sOn.length - 1][1]), t: sOn[sOn.length - 1][1].toFixed(2) + "%", c: CCYAN });
+    e2.push({ y: F2.Y(lastV), t: lastV.toFixed(2) + "%", c: INK });
+    endLabels(F2, e2, 8);
+    legend(F2, [{ t: "Fed" + AP + "s target range", fill: [220, 220, 248] }, { t: "IORB", c: CGOLD, lw: 1.4, dash: [4, 3] }, { t: "Overnight SOFR", c: CCYAN, lw: 1 }, { t: "30-day average", c: INK, lw: 2.2 }], W / 2);
+    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR30DAYAVG) and Board of Governors (target range DFEDTARL/DFEDTARU, interest on reserve balances IORB), via FRED. IORB is what the Fed pays banks on reserves; overnight SOFR above it means repo cash is scarce enough that lending it beats parking it at the Fed.");
+  }
+
+  // ---- 3. Repo stress: SOFR over IORB, and the cash cushions ----
+  if (hasRepo) {
+    doc.addPage([W, H], "landscape"); pg++;
+    var io = function (d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; };
+    var sSp = series(XB.on, function (d, v) { var i = io(d); return i == null ? null : (v - i) * 100; });
+    var s99 = series(XB.p99, function (d, v) { var i = io(d); return i == null ? null : (v - i) * 100; });
+    var sRes = series(XB.res, function (d, v) { return v / 1000; }), sRrp = series(XB.rrp);
+    // the last quarter-end in view, and how high SOFR ran over IORB around it
+    var qe = null;
+    for (var yy3 = +last.date.slice(0, 4); yy3 >= +first.date.slice(0, 4) && !qe; yy3--) ["12-31", "09-30", "06-30", "03-31"].forEach(function (md) { var t = tOf(yy3 + "-" + md); if (!qe && t >= t0 && t <= t1 - 2 * DAY) qe = t; });
+    var peak = null;
+    if (qe) sSp.forEach(function (q) { if (Math.abs(q[0] - qe) <= 3 * DAY && (!peak || q[1] > peak[1])) peak = q; });
+    var spNow = sSp.length ? sSp[sSp.length - 1][1] : null, rrpNow = sRrp.length ? sRrp[sRrp.length - 1][1] : null, resNow = sRes.length ? sRes[sRes.length - 1][1] : null;
+    var part1 = peak ? "SOFR Ran " + bpsW(peak[1]) + (peak[1] >= 0 ? " Over" : " Under") + " IORB Around the " + MON[new Date(qe).getUTCMonth()] + " " + new Date(qe).getUTCDate() + " Quarter-End"
+      : spNow != null ? "SOFR Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " IORB" : "Repo Stress";
+    var part2 = rrpNow != null ? "; Reverse Repo Holds " + (rrpNow < 10 ? "Just " : "") + "$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B" + (resNow != null ? ", Reserves $" + (resNow / 1000).toFixed(2) + "T" : "") : "";
+    top = headline(part1 + part2);
+    var halves = [{ L: 66, R: W / 2 - 52 }, { L: W / 2 + 62, R: W - 64 }];
+    // left: bps over IORB
+    var hv = halves[0], cx = (hv.L + hv.R) / 2;
+    titles(top, "Overnight Repo Minus Interest on Reserves", "Daily, bps · quarter-ends dotted", cx);
+    var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
+    var F3 = tframe(top, hv.L, hv.R, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
+    dateTicks(F3, t0, t1, 46);
+    for (var yq = +first.date.slice(0, 4); yq <= +last.date.slice(0, 4); yq++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yq + "-" + md); if (t > t0 && t < t1) { doc.setDrawColor(190, 190, 195); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 2.5], 0); doc.line(F3.X(t), F3.T, F3.X(t), F3.B); doc.setLineDashPattern([], 0); } });
+    font(false, 8, GRY); doc.text("IORB", F3.R - 3, F3.Y(0) + 9, { align: "right" });
+    tline(F3, s99, CORNG, 0.9);
+    tline(F3, sSp, CCYAN, 1.8);
+    var e3 = [];
+    if (s99.length) e3.push({ y: F3.Y(s99[s99.length - 1][1]), t: (s99[s99.length - 1][1] >= 0 ? "+" : "-") + Math.abs(Math.round(s99[s99.length - 1][1])), c: CORNG });
+    if (sSp.length) e3.push({ y: F3.Y(spNow), t: (spNow >= 0 ? "+" : "-") + Math.abs(Math.round(spNow)), c: CCYAN });
+    endLabels(F3, e3, 6);
+    if (peak) { var px3 = F3.X(peak[0]), py3 = F3.Y(peak[1]); doc.setDrawColor(CCYAN[0], CCYAN[1], CCYAN[2]); doc.setLineWidth(1.2); doc.setFillColor(255, 255, 255); doc.circle(px3, py3, 2.8, "FD"); whiteTxt((peak[1] >= 0 ? "+" : "-") + Math.abs(Math.round(peak[1])) + " bps", px3 - 5, py3 - 6, CCYAN, "right"); }
+    legend(F3, [{ t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th percentile - IORB", c: CORNG, lw: 0.9 }], cx);
+    // right: reserves and reverse repo
+    hv = halves[1]; cx = (hv.L + hv.R) / 2;
+    titles(top, "The Cash Cushions: Bank Reserves and Reverse Repo", "$ · reserves weekly average, reverse repo daily", cx);
+    var v4 = [0]; sRes.concat(sRrp).forEach(function (q) { v4.push(q[1]); });
+    var F4 = tframe(top, hv.L, hv.R, t0, t1, scale(v4, 100), function (v) { return v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 ? 1 : 0) + "T" : "$" + Math.round(v) + "B"; });
+    dateTicks(F4, t0, t1, 46);
+    tline(F4, sRes, CPURP, 2);
+    tline(F4, sRrp, CTEAL, 1.6);
+    var e4 = [];
+    if (resNow != null) e4.push({ y: F4.Y(resNow), t: "$" + (resNow / 1000).toFixed(2) + "T", c: CPURP });
+    if (rrpNow != null) e4.push({ y: F4.Y(rrpNow), t: "$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", c: CTEAL });
+    endLabels(F4, e4, 6);
+    legend(F4, [{ t: "Bank reserves", c: CPURP, lw: 2 }, { t: "Reverse repo (ON RRP)", c: CTEAL, lw: 1.6 }], cx);
+    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR 99th percentile SOFR99, overnight reverse repo RRPONTSYD) and Board of Governors (interest on reserve balances IORB; reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Quarter- and year-ends are when dealers shrink balance sheets and repo rates spike; with reverse repo near empty, falling reserves feed straight into repo rates.");
+  }
+  return doc;
+};
+`;
+
 const DETAIL_HTML = `<!DOCTYPE html>
 <html>
 <head>
@@ -1306,6 +1668,30 @@ const DETAIL_HTML = `<!DOCTYPE html>
   .mixrow.total { font-weight:700; border-bottom:0; }
   .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; }
   .note { color:var(--gray); font-size:11px; line-height:1.45; margin-top:16px; }
+  #sched { margin:10px 0 4px; border:1px solid #2C2C2E; border-radius:12px; padding:8px 10px 6px; background:#232325; }
+  .schedHead { display:flex; justify-content:space-between; align-items:baseline; font-size:12.5px; margin-bottom:3px; }
+  .schedHead span { color:#8E8E93; font-size:10.5px; }
+  .schedRow { display:flex; gap:8px; align-items:baseline; font-size:12px; padding:3px 0; border-top:1px solid #2C2C2E; }
+  .schedRow:first-of-type { border-top:none; }
+  .schedName { flex:1; color:#E5E5EA; line-height:1.25; }
+  .schedName i { display:block; font-style:normal; color:#8E8E93; font-size:10.5px; }
+  .schedLast { color:#98989F; white-space:nowrap; font-size:11.5px; }
+  .schedNext { color:#FFFFFF; font-weight:700; white-space:nowrap; min-width:92px; text-align:right; font-variant-numeric:tabular-nums; }
+  .schedNext i { display:block; font-style:normal; font-weight:500; color:#98989F; font-size:10.5px; }
+  .schedName i.schedWhy { color:#FFB35C; margin-top:2px; }
+  .schedMore { color:#64A8FF; font-size:12px; font-weight:700; text-align:center; padding:5px 0 1px; cursor:pointer; }
+  .fcrev { margin:10px 0 4px; font-size:13px; font-variant-numeric:tabular-nums; }
+  .fcrevT { color:#98989F; font-weight:600; margin-bottom:4px; }
+  .fcrev table { border-collapse:collapse; width:100%; }
+  .fcrev th { color:#98989F; font-weight:600; text-align:right; padding:3px 2px 3px 6px; border-bottom:1px solid #3A3A3C; }
+  .fcrev td { text-align:right; padding:4px 2px 4px 6px; color:var(--rc, #64A8FF); opacity:0.6; }
+  .fcrev td:first-child, .fcrev th:first-child { text-align:left; padding-left:0; }
+  .fcrev tr.new td { color:var(--rn, #FFFFFF); opacity:1; font-weight:700; }
+  .ro { font-size:13px; color:#E5E5EA; min-height:36px; margin:2px 0 6px; font-variant-numeric:tabular-nums; line-height:1.4; }
+  .cw { position:relative; }
+  .xc { display:block; width:100%; height:190px; }
+  .xt { position:absolute; left:0; top:0; right:0; bottom:0; touch-action:pan-y; }
+  .sub2 { color:#98989F; font-size:13px; font-weight:600; margin:14px 0 2px; }
   html, body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   @media (max-width: 360px) {
     body { padding:16px 12px 28px; }
@@ -1322,6 +1708,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
   <div class="ticker" id="ticker"></div>
   <div class="name" id="name"></div>
   <div id="staleNote" style="display:none;color:#FF9F0A;font-size:13px;font-weight:600;margin-top:6px"></div>
+  <div id="sched" style="display:none"></div>
   <div class="valrow">
     <span class="value" id="value"></span><span class="unit" id="unit"></span>
     <span class="change" id="change"></span>
@@ -1348,6 +1735,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <svg id="chart" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="touch"></div>
   </div>
+  <div class="legend" id="aheadKey" style="display:none;margin-top:6px"></div>
 
   <div class="stats" id="stats"></div>
 
@@ -1356,6 +1744,33 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="bar" id="mixBar"></div>
     <div id="mixRows"></div>
     <div class="note" id="mixNote"></div>
+  </div>
+
+  <div id="callBox" style="display:none">
+    <div class="h2">How the call has moved</div>
+    <div id="calls"></div>
+    <div class="note" id="callNote"></div>
+  </div>
+
+  <div id="rangeBox" style="display:none">
+    <div class="h2">SOFR inside the Fed’s range</div>
+    <div class="ro" id="ro2"></div>
+    <div class="cw"><svg class="xc" id="c2"></svg><div class="xt" id="t2"></div></div>
+    <div class="legend" id="lg2" style="margin-top:6px"></div>
+    <div class="note" id="n2"></div>
+  </div>
+
+  <div id="repoBox" style="display:none">
+    <div class="h2">Repo stress</div>
+    <div class="sub2">Overnight repo vs. what the Fed pays on reserves, bps</div>
+    <div class="ro" id="ro3"></div>
+    <div class="cw"><svg class="xc" id="c3"></svg><div class="xt" id="t3"></div></div>
+    <div class="legend" id="lg3" style="margin-top:6px"></div>
+    <div class="sub2">The cash cushions: bank reserves and reverse repo, $</div>
+    <div class="ro" id="ro4"></div>
+    <div class="cw"><svg class="xc" id="c4"></svg><div class="xt" id="t4"></div></div>
+    <div class="legend" id="lg4" style="margin-top:6px"></div>
+    <div class="note" id="n3"></div>
   </div>
 
   <div class="note" id="note"></div>
@@ -1488,6 +1903,8 @@ function header(i) {
   el("change").textContent = fmtC(delta);
   el("change").style.color = colorFor(delta);
   var sub = fmtDate(p.date);
+  var dn = typeof decNear === "function" ? decNear(p.date) : null;
+  if (dn) sub += "  ·  " + decText(dn);
   for (var k = 0; k < D.legs.length; k++) {
     var lv = p[D.legs[k].key];
     var txt = (lv === undefined || lv === null) ? "n/a" : lv.toFixed(2) + "%";
@@ -1533,6 +1950,9 @@ function applyWindow(a, b) {
 
   render();
   header(null);
+  // the charts below follow the same dates (redrawn once a pinch settles)
+  clearTimeout(window.__xTimer);
+  window.__xTimer = setTimeout(function () { if (X) renderXCharts(); }, 120);
 }
 
 function select(r) {
@@ -1551,7 +1971,10 @@ function render() {
   svg.setAttribute("viewBox", "0 0 " + w + " " + h);
   svg.setAttribute("preserveAspectRatio", "xMinYMin meet");
   var m = { l: BAND ? 38 : 4, r: 40, t: 10, b: 24 };
+  // where SOFR is headed: drawn to the right of today when the chart ends at the latest day
+  FUTC = !BAND && win.b === N - 1 && typeof futModel === "function" ? futModel() : null;
   var vals = pts.map(function (p) { return p.v; });
+  if (FUTC) { FUTC.pts.forEach(function (q) { vals.push(q[1]); }); FUTC.dots.forEach(function (q) { vals.push(q.v); }); }
   // Scale to the main line and every overlay line in view
   for (var a = 0; a < mas.length; a++) {
     if (HIDDEN[a]) continue; // hidden lines don't stretch the axis
@@ -1567,9 +1990,11 @@ function render() {
     hi = mid + D.minSpan / 2;
     lo = mid - D.minSpan / 2;
   }
-  var x = function (i) { return m.l + i * (w - m.l - m.r) / (pts.length - 1); };
+  var plotW = w - m.l - m.r, histW = FUTC ? Math.round(plotW * (pts.length > 40 ? 0.7 : 0.62)) : plotW;
+  var x = function (i) { return m.l + i * histW / Math.max(1, pts.length - 1); };
   var y = function (v) { return m.t + (hi - v) / (hi - lo) * (h - m.t - m.b); };
-  geo = { x: x, y: y, w: w, h: h, m: m };
+  var xf = FUTC ? function (t) { return m.l + histW + (t - FUTC.t0) / (FUTC.t1 - FUTC.t0) * (plotW - histW); } : null;
+  geo = { x: x, y: y, w: w, h: h, m: m, hw: histW, xf: xf };
 
   var s = "";
   s += '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
@@ -1670,7 +2095,7 @@ function render() {
 
   // Dashed baseline at the range's starting value
   var by = y(pts[0].v);
-  var baseline = '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + by + '" y2="' + by +
+  var baseline = '<line x1="' + m.l + '" x2="' + (m.l + histW) + '" y1="' + by + '" y2="' + by +
        '" stroke="' + mainColor + '" stroke-opacity="0.4" stroke-width="1" stroke-dasharray="4 3"/>';
 
   if (BAND) {
@@ -1711,9 +2136,10 @@ function render() {
   // Date labels: start and end of the range
   s += '<text x="' + m.l + '" y="' + (h - 6) + '" fill="#98989F" font-size="11">' +
        fmtDate(pts[0].date) + '</text>';
-  s += '<text x="' + (w - m.r) + '" y="' + (h - 6) +
+  s += '<text x="' + (m.l + histW) + '" y="' + (h - 6) +
        '" fill="#98989F" font-size="11" text-anchor="end">' +
        fmtDate(pts[pts.length - 1].date) + '</text>';
+  if (typeof mainExtras === "function") s += mainExtras(x, y, w, h, m, histW, xf, base, d, mainColor);
 
   // Scrub cursor, hidden until touched
   s += '<g id="cur" visibility="hidden">' +
@@ -1727,7 +2153,8 @@ function scrub(clientX) {
   if (!geo) return;
   var rect = svg.getBoundingClientRect();
   var px = clientX - rect.left;
-  var span = geo.w - geo.m.l - geo.m.r;
+  if (geo.xf && px > geo.m.l + geo.hw + 2) { scrubFuture(px); return; }
+  var span = geo.hw;
   var i = Math.round((px - geo.m.l) / span * (pts.length - 1));
   i = Math.max(0, Math.min(pts.length - 1, i));
   var cx = geo.x(i), cy = geo.y(pts[i].v);
@@ -1744,6 +2171,348 @@ function endScrub() {
   header(null);
 }
 
+// ---------- Extras: the path ahead, FOMC decisions, the Fed's range, repo stress ----------
+// D.x arrives with the page (what was saved) and again from window.setExtras once the
+// script has read FRED, the Fed's calendar and the futures. Every chart follows the range
+// buttons and pinch on the main chart.
+var X = null, DEC = [], FUTC = null, XB = {};
+var DAY = 86400000, PINK = "#FF6FA8", PATHC = "#E5E5EA", CYAN = "#64D2FF", GOLDC = "#FFD60A", PURP = "#BF5AF2", TEALC = "#30B0C7", ORNG = "#FF9F0A";
+function tOf(iso) { return Date.parse(iso + "T12:00:00Z"); }
+function isoOf(t) { return new Date(t).toISOString().slice(0, 10); }
+function byOf(arr) { var o = {}; (arr || []).forEach(function (p) { o[p[0]] = p[1]; }); return o; }
+function sortedKeys(o) { return Object.keys(o).sort(); }
+// the value on a day, or the last one before it (weekends, holidays; weekly series)
+function onOrBefore(o, keys, d) {
+  var lo = 0, hi = keys.length - 1, best = -1;
+  while (lo <= hi) { var mid = (lo + hi) >> 1; if (keys[mid] <= d) { best = mid; lo = mid + 1; } else hi = mid - 1; }
+  return best < 0 ? null : { d: keys[best], v: o[keys[best]] };
+}
+function mShort(iso) { return MONTHS[+iso.slice(5, 7) - 1] + " " + (+iso.slice(8, 10)); }
+function mYr(iso) { return MONTHS[+iso.slice(5, 7) - 1] + " " + String.fromCharCode(8217) + iso.slice(2, 4); }
+function pct(v) { return v.toFixed(2) + "%"; }
+function bpsS(v) { var r = Math.round(v); return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + " bps"; }
+function fmtB(v) { return "$" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v.toFixed(1)) + "B"; }
+function xEsc(t) { return String(t).split("&").join("&amp;").split("<").join("&lt;"); }
+
+function buildX() {
+  X = D.x || null;
+  XB = {};
+  if (!X || !X.ser) { DEC = []; return; }
+  ["on", "p99", "effr", "iorb", "lo", "up", "rrp", "res"].forEach(function (k) { var o = byOf(X.ser[k]); XB[k] = { o: o, k: sortedKeys(o) }; });
+  // FOMC decisions: each meeting on the Fed's calendar, plus any move in the target range
+  // (moves come from the range itself, so years the calendar page no longer lists still show)
+  var up = XB.up, moves = [];
+  for (var i = 1; i < up.k.length; i++) { var a = up.o[up.k[i - 1]], b = up.o[up.k[i]]; if (Math.abs(b - a) > 0.001) moves.push({ eff: up.k[i], move: Math.round((b - a) * 100) }); }
+  var meets = (X.meetings || []).map(function (m) { return m.end; }).filter(function (d) { return d < (X.today || "9"); });
+  DEC = meets.map(function (d) { return { date: d, move: 0 }; });
+  moves.forEach(function (mv) {
+    // the decision behind a move: the meeting that ended within a few days before it took effect
+    var hit = null;
+    DEC.forEach(function (x) { var gap = (tOf(mv.eff) - tOf(x.date)) / DAY; if (gap >= 0 && gap <= 4) hit = x; });
+    if (hit) hit.move = mv.move; else DEC.push({ date: isoOf(tOf(mv.eff) - DAY), move: mv.move, offCal: true });
+  });
+  DEC.sort(function (p, q) { return p.date < q.date ? -1 : 1; });
+  DEC.forEach(function (x) {
+    var lo = onOrBefore(XB.lo.o, XB.lo.k, isoOf(tOf(x.date) + 2 * DAY)), hi = onOrBefore(up.o, up.k, isoOf(tOf(x.date) + 2 * DAY));
+    x.range = lo && hi ? lo.v.toFixed(2) + "–" + hi.v.toFixed(2) + "%" : "";
+  });
+}
+function decText(x) {
+  var m = x.move, q = Math.abs(m) === 25 ? "¼" : Math.abs(m) === 50 ? "½" : Math.abs(m) === 75 ? "¾" : Math.abs(m) + " bps";
+  return "FOMC " + mShort(x.date) + ": " + (m > 0 ? "hike " + q : m < 0 ? "cut " + q : "hold") + (x.range ? " (" + x.range + ")" : "");
+}
+function decColor(x) { return x.move > 0 ? "#FF453A" : x.move < 0 ? "#30D158" : "#8E8E93"; }
+function decNear(date) {
+  var t = tOf(date), best = null;
+  DEC.forEach(function (x) { var g = Math.abs(t - tOf(x.date)) / DAY; if (g <= 2 && (!best || g < best.g)) best = { x: x, g: g }; });
+  return best ? best.x : null;
+}
+
+// ---- the path ahead: futures (as SOFR) turned into an expected 30-day average, day by day,
+// and the Fed's median dot (fed funds) moved onto SOFR by SOFR's recent gap to the range midpoint
+function midGap() {
+  if (!XB.on || !XB.on.k.length) return null;
+  var ks = XB.on.k.slice(-20), s = 0, n = 0;
+  ks.forEach(function (d) { var lo = onOrBefore(XB.lo.o, XB.lo.k, d), up = onOrBefore(XB.up.o, XB.up.k, d); if (lo && up) { s += XB.on.o[d] - (lo.v + up.v) / 2; n++; } });
+  return n ? s / n : null;
+}
+function futModel() {
+  if (!X || !X.path || !XB.on || !XB.on.k.length) return null;
+  var last = D.pts[N - 1], lastT = tOf(last.date);
+  var meets = X.path.meetings.filter(function (m) { return m.date >= last.date; });
+  if (!meets.length) return null;
+  var recent = XB.on.k.filter(function (d) { return d <= last.date; }).slice(-5);
+  var cur = recent.reduce(function (t, d) { return t + XB.on.o[d]; }, 0) / Math.max(1, recent.length);
+  var lastM = meets[meets.length - 1].date, yEnd = tOf(lastM.slice(0, 4) + "-12-31");
+  var endT = yEnd - tOf(lastM) < 75 * DAY ? yEnd : tOf(lastM) + 35 * DAY;
+  var rateOn = function (t) {
+    if (t <= lastT) { var a = onOrBefore(XB.on.o, XB.on.k, isoOf(t)); return a ? a.v : cur; }
+    var r = cur;
+    meets.forEach(function (m) { if (t > tOf(m.date)) r = m.sofr; });
+    return r;
+  };
+  var avgAt = function (t) { var s = 0; for (var k = 0; k < 30; k++) s += rateOn(t - k * DAY); return s / 30; };
+  var off = last.v - avgAt(lastT), pts = [];
+  for (var t = lastT + DAY; t <= endT; t += DAY) pts.push([t, avgAt(t) + off, rateOn(t)]);
+  var gap = midGap(), dots = [];
+  var R = X.dots && X.dots.length ? X.dots[X.dots.length - 1] : null;
+  if (R && gap != null) Object.keys(R.vals).forEach(function (y) { var t = tOf(y + "-12-31"); if (t > lastT && t <= endT + 2 * DAY) dots.push({ t: Math.min(t, endT), y: y, ff: R.vals[y], v: R.vals[y] + gap }); });
+  return { t0: lastT, t1: endT, pts: pts, meets: meets, dots: dots, gap: gap, cur: cur, round: R };
+}
+function futAt(F, t) {
+  var best = null;
+  F.pts.forEach(function (p) { if (!best || Math.abs(p[0] - t) < Math.abs(best[0] - t)) best = p; });
+  return best;
+}
+
+// ---- "How the call has moved": futures by meeting, and the Fed's dots by round
+function renderCalls() {
+  var box = el("callBox");
+  if (!X || (!X.path && !(X.dots && X.dots.length))) { box.style.display = "none"; return; }
+  box.style.display = "";
+  var s = "";
+  if (X.path) {
+    var P = X.path, ch = function (a, b) { if (a == null || b == null) return "<td>–</td>"; var r = Math.round((a - b) * 100); return '<td style="color:' + (r > 0 ? "#FF453A" : r < 0 ? "#30D158" : "#98989F") + '">' + (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + "</td>"; };
+    s += '<div class="fcrev" style="--rc:#E5E5EA"><div class="fcrevT">Fed funds futures, as overnight SOFR after each meeting (%) · change in bps</div><table><tr><th>Meeting</th><th>Now</th><th>vs 1 wk</th><th>vs 1 mo</th></tr>' +
+      P.meetings.map(function (m) { return '<tr class="new"><td>' + mYr(m.date) + "</td><td>" + m.sofr.toFixed(2) + "</td>" + ch(m.sofr, m.wk) + ch(m.sofr, m.mo) + "</tr>"; }).join("") + "</table></div>";
+  }
+  if (X.dots && X.dots.length) {
+    var rounds = X.dots.slice().reverse(), yrs = [], y0 = +(X.today || "2026").slice(0, 4);
+    for (var y = y0; y <= y0 + 2; y++) yrs.push(String(y));
+    s += '<div class="fcrev" style="--rc:' + PINK + '"><div class="fcrevT">The Fed' + String.fromCharCode(8217) + 's median dot, fed funds at year-end (%), by projection round</div><table><tr><th>Round</th>' + yrs.map(function (y) { return "<th>End " + String.fromCharCode(8217) + y.slice(2) + "</th>"; }).join("") + "</tr>" +
+      rounds.map(function (r, k) { return "<tr" + (k === 0 ? ' class="new"' : "") + "><td>" + mYr(r.asOf) + "</td>" + yrs.map(function (y) { var v = r.vals[y]; return "<td>" + (v == null ? "–" : v.toFixed(2)) + "</td>"; }).join("") + "</tr>"; }).join("") + "</table></div>";
+  }
+  var errs = [X.pathErr ? "futures: " + X.pathErr : "", X.dotsErr ? "dots: " + X.dotsErr : ""].filter(Boolean);
+  el("callNote").innerHTML = (errs.length ? '<span style="color:#FF9F0A">Not updated: ' + xEsc(errs.join("; ")) + ".</span> " : "") +
+    "Futures: CBOT 30-day fed funds futures (prices from Yahoo" + (X.path && X.path.day ? ", " + mShort(X.path.day) : "") + "), worked out meeting by meeting the way CME" + String.fromCharCode(8217) + "s FedWatch does, then moved onto SOFR by SOFR" + String.fromCharCode(8217) + "s average gap to the effective fed funds rate over the last " + (X.path ? X.path.spreadDays : 20) + " days (" + (X.path ? bpsS(X.path.spread * 100) : "") + "). " +
+    "On the chart the dashed line is the 30-day average those overnight rates would make. Dots: the median of FOMC participants" + String.fromCharCode(8217) + " year-end fed funds projections; on the chart, moved onto SOFR by SOFR" + String.fromCharCode(8217) + "s recent gap to the middle of the Fed" + String.fromCharCode(8217) + "s range.";
+  el("calls").innerHTML = s;
+}
+
+// ---- small dated charts under the main one (the main chart's dates, by calendar time)
+function winT() { return [tOf(pts[0].date), tOf(pts[pts.length - 1].date)]; }
+function niceStep(range, target) { var raw = range / (target || 4), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
+// spec: { lines: [{ k (XB key) or o/keys, f (value -> plotted), color, w, dash, label }], band: [loKey, upKey],
+//         fmt (axis), minSpan, zero: label, qEnds: true }
+function dchart(id, spec) {
+  var svg2 = el("c" + id), w = svg2.clientWidth || 340, h = svg2.clientHeight || 190, m = { l: 4, r: 46, t: 10, b: 22 };
+  svg2.setAttribute("viewBox", "0 0 " + w + " " + h);
+  var T = winT(), a = T[0], b = T[1];
+  var X2 = function (t) { return m.l + (t - a) / Math.max(DAY, b - a) * (w - m.l - m.r); };
+  var vals = [], L = [];
+  spec.lines.forEach(function (ln) {
+    var src = ln.src || XB[ln.k];
+    if (!src) return;
+    var p = [];
+    src.k.forEach(function (d) { var t = tOf(d); if (t < a - 8 * DAY || t > b) return; var v = ln.f ? ln.f(d, src.o[d]) : src.o[d]; if (v == null || !isFinite(v)) return; p.push([t, v]); if (t >= a) vals.push(v); });
+    L.push({ ln: ln, p: p });
+  });
+  if (spec.band) { var bl = XB[spec.band[0]], bu = XB[spec.band[1]]; bl.k.forEach(function (d) { var t = tOf(d); if (t >= a && t <= b) { vals.push(bl.o[d]); var u = onOrBefore(bu.o, bu.k, d); if (u) vals.push(u.v); } }); }
+  if (spec.zero != null) vals.push(0);
+  if (vals.length < 2) { svg2.innerHTML = '<text x="8" y="24" fill="#8E8E93" font-size="12">No data in this range yet</text>'; return null; }
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 0.05; lo -= pad; hi += pad;
+  if (hi - lo < (spec.minSpan || 0)) { var mid = (hi + lo) / 2; lo = mid - spec.minSpan / 2; hi = mid + spec.minSpan / 2; }
+  var Y2 = function (v) { return m.t + (hi - v) / (hi - lo) * (h - m.t - m.b); };
+  var s = "", st = niceStep(hi - lo, 4);
+  for (var g = Math.ceil(lo / st - 1e-9) * st; g <= hi + 1e-9; g += st) {
+    s += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + Y2(g).toFixed(1) + '" y2="' + Y2(g).toFixed(1) + '" stroke="' + (Math.abs(g) < st / 1000 && spec.zero != null ? "#8E8E93" : "#3A3A3C") + '"/>';
+    s += '<text x="' + (w - m.r + 6) + '" y="' + (Y2(g) + 4).toFixed(1) + '" fill="#98989F" font-size="11">' + spec.fmt(g) + "</text>";
+  }
+  if (spec.zero != null) s += '<text x="' + (m.l + 2) + '" y="' + (Y2(0) - 4).toFixed(1) + '" fill="#98989F" font-size="10" font-weight="600">' + spec.zero + "</text>";
+  // quarter-ends, where repo pressure tends to show
+  if (spec.qEnds) for (var yy = +isoOf(a).slice(0, 4); yy <= +isoOf(b).slice(0, 4); yy++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yy + "-" + md); if (t > a && t < b) s += '<line x1="' + X2(t).toFixed(1) + '" x2="' + X2(t).toFixed(1) + '" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="2 3"/>'; });
+  if (spec.band) {
+    var bl2 = XB[spec.band[0]], bu2 = XB[spec.band[1]], top = "", bot = [];
+    bl2.k.forEach(function (d) { var t = tOf(d); if (t < a - 8 * DAY || t > b) return; var u = onOrBefore(bu2.o, bu2.k, d); if (!u) return; var xx = Math.max(m.l, X2(t)).toFixed(1); top += (top ? "L" : "M") + xx + "," + Y2(u.v).toFixed(1); bot.push(xx + "," + Y2(bl2.o[d]).toFixed(1)); });
+    if (top) s += '<path d="' + top + "L" + bot.reverse().join("L") + 'Z" fill="#5E5CE6" fill-opacity="0.22"/>';
+  }
+  var drawn = [];
+  L.forEach(function (o) {
+    var d = "", pl = [];
+    o.p.forEach(function (q, j) { var xx = Math.max(m.l, X2(q[0])), yv = Y2(q[1]); d += (j ? "L" : "M") + xx.toFixed(1) + "," + yv.toFixed(1); pl.push([xx, yv]); });
+    if (d) s += '<path d="' + d + '" fill="none" stroke="' + o.ln.color + '" stroke-width="' + (o.ln.w || 1.6) + '"' + (o.ln.dash ? ' stroke-dasharray="' + o.ln.dash + '"' : "") + ' stroke-linejoin="round"/>';
+    drawn.push(pl);
+  });
+  // the newest value of each line, at its end, where it crosses nothing
+  var taken = [], P = [m.l, w - m.r - 2, m.t, h - m.b];
+  L.forEach(function (o, k) {
+    if (!o.p.length || o.ln.noEnd) return;
+    var q = o.p[o.p.length - 1], xx = X2(q[0]), yv = Y2(q[1]), txt = o.ln.endFmt ? o.ln.endFmt(q[1]) : spec.fmt(q[1]), tw = txt.length * 6.2 + 4;
+    s += '<circle cx="' + xx.toFixed(1) + '" cy="' + yv.toFixed(1) + '" r="3.5" fill="#1C1C1E" stroke="' + o.ln.color + '" stroke-width="1.8"/>';
+    var bx = endSpot(xx, yv, tw, 13, P, drawn, taken);
+    s += '<text x="' + (bx[0] + 2).toFixed(1) + '" y="' + (bx[1] + 10.5).toFixed(1) + '" fill="' + o.ln.color + '" font-size="11" font-weight="700">' + txt + "</text>";
+  });
+  // dates
+  s += '<text x="' + m.l + '" y="' + (h - 6) + '" fill="#98989F" font-size="11">' + fmtDate(pts[0].date) + "</text>";
+  s += '<text x="' + (w - m.r) + '" y="' + (h - 6) + '" fill="#98989F" font-size="11" text-anchor="end">' + fmtDate(pts[pts.length - 1].date) + "</text>";
+  s += '<line id="cur' + id + '" x1="-9" x2="-9" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.5"/>';
+  svg2.innerHTML = s;
+  return { X: X2, a: a, b: b, m: m, w: w, L: L };
+}
+var DG = {};
+function rangeSpec() {
+  return { fmt: function (v) { return v.toFixed(2); }, minSpan: 0.3, band: ["lo", "up"], lines: [
+    { k: "iorb", color: GOLDC, w: 1.4, dash: "4 3", label: "IORB", endFmt: pct },
+    { k: "on", color: CYAN, w: 1.1, label: "Overnight SOFR", endFmt: pct },
+    { src: { o: byOf(D.pts.map(function (p) { return [p.date, p.v]; })), k: D.pts.map(function (p) { return p.date; }) }, color: "#FFFFFF", w: 2.2, label: "30-day average", endFmt: pct },
+  ] };
+}
+function iorbOn(d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; }
+function repoSpec() {
+  return { fmt: function (v) { return String(Math.round(v)); }, minSpan: 10, zero: "IORB", qEnds: true, lines: [
+    { k: "p99", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: ORNG, w: 1, label: "99th percentile − IORB", endFmt: bpsS },
+    { k: "on", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: CYAN, w: 1.8, label: "SOFR − IORB", endFmt: bpsS },
+  ] };
+}
+function liqSpec() {
+  return { fmt: function (v) { return v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 ? 1 : 0) + "T" : "$" + Math.round(v) + "B"; }, minSpan: 100, zero: "", lines: [
+    { k: "res", f: function (d, v) { return v / 1000; }, color: PURP, w: 2, label: "Bank reserves", endFmt: function (v) { return "$" + (v / 1000).toFixed(2) + "T"; } },
+    { k: "rrp", color: TEALC, w: 1.6, label: "Reverse repo (ON RRP)", endFmt: fmtB },
+  ] };
+}
+function legendHtml(spec, extra) {
+  return spec.lines.map(function (l) { return '<span><i style="background:' + l.color + '"></i>' + l.label + "</span>"; }).join("") + (extra || "");
+}
+function renderXCharts() {
+  var ok = X && X.ser && XB.on && XB.on.k.length;
+  el("rangeBox").style.display = ok && XB.lo.k.length ? "" : "none";
+  el("repoBox").style.display = ok && XB.iorb.k.length ? "" : "none";
+  if (!ok) return;
+  DG.c2 = dchart("2", rangeSpec());
+  el("lg2").innerHTML = legendHtml(rangeSpec(), '<span><i style="background:#5E5CE6;opacity:0.5;height:8px"></i>Fed' + String.fromCharCode(8217) + "s target range</span>");
+  DG.c3 = dchart("3", repoSpec());
+  el("lg3").innerHTML = legendHtml(repoSpec(), '<span><i style="background:#FFFFFF;opacity:0.3;width:2px;height:10px"></i>quarter-ends</span>');
+  DG.c4 = dchart("4", liqSpec());
+  el("lg4").innerHTML = legendHtml(liqSpec());
+  xReadouts(null);
+  var errs = Object.keys(X.serErr || {}).map(function (k) { return X.serErr[k]; });
+  el("n2").innerHTML = (errs.length ? '<span style="color:#FF9F0A">Not updated: ' + xEsc(errs.join("; ")) + ".</span> " : "") +
+    "The shaded band is the Fed" + String.fromCharCode(8217) + "s target range for fed funds; IORB (gold, dashed) is what the Fed pays banks on reserves, normally a ceiling of sorts for overnight rates. Overnight SOFR above IORB means cash is scarce enough that lenders can do better in repo than at the Fed.";
+  el("n3").textContent = "SOFR − IORB: how far overnight repo trades over what banks earn at the Fed; the 99th percentile shows the costliest trades of the day, which jump first. Quarter- and year-ends (dotted) are when dealers shrink balance sheets and spikes happen. Reserves (weekly average) and the Fed" + String.fromCharCode(8217) + "s overnight reverse repo facility (daily) are the cash cushions: when reverse repo is near empty, falling reserves feed straight into repo rates. Source: FRED (NY Fed, Federal Reserve Board).";
+}
+function xVal(src, d) { var r = onOrBefore(src.o, src.k, d); return r ? r.v : null; }
+function xReadouts(d) {
+  if (!X || !XB.on) return;
+  var day = d || pts[pts.length - 1].date, ds = mShort(day) + (day.slice(0, 4) !== LAST_YEAR ? ", " + day.slice(0, 4) : "");
+  var p30 = null; D.pts.forEach(function (p) { if (p.date <= day) p30 = p.v; });
+  var on = xVal(XB.on, day), io = xVal(XB.iorb, day), lo = xVal(XB.lo, day), up = xVal(XB.up, day), p99 = xVal(XB.p99, day), rrp = xVal(XB.rrp, day), res = xVal(XB.res, day);
+  el("ro2").innerHTML = ds + (p30 != null ? " · 30-day <b>" + pct(p30) + "</b>" : "") + (on != null ? ' · <span style="color:' + CYAN + '">overnight ' + pct(on) + "</span>" : "") + (io != null ? ' · <span style="color:' + GOLDC + '">IORB ' + pct(io) + "</span>" : "") + (lo != null ? " · range " + lo.toFixed(2) + "–" + up.toFixed(2) + "%" : "");
+  el("ro3").innerHTML = ds + (on != null && io != null ? ' · <span style="color:' + CYAN + '">SOFR − IORB <b>' + bpsS((on - io) * 100) + "</b></span>" : "") + (p99 != null && io != null ? ' · <span style="color:' + ORNG + '">99th pct ' + bpsS((p99 - io) * 100) + "</span>" : "");
+  el("ro4").innerHTML = ds + (res != null ? ' · <span style="color:' + PURP + '">reserves <b>$' + (res / 1e6).toFixed(2) + "T</b></span>" : "") + (rrp != null ? ' · <span style="color:' + TEALC + '">reverse repo ' + fmtB(rrp) + "</span>" : "");
+}
+// hold any of the small charts to read a day (all three follow the finger)
+["2", "3", "4"].forEach(function (id) {
+  var layer = el("t" + id);
+  var at = function (e) {
+    var G = DG["c" + id]; if (!G) return;
+    var r = el("c" + id).getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left - G.m.l) / (G.w - G.m.l - G.m.r)));
+    var t = G.a + f * (G.b - G.a), d = isoOf(t);
+    ["2", "3", "4"].forEach(function (j) { var H2 = DG["c" + j], c = el("cur" + j); if (H2 && c) { var xx = H2.X(t).toFixed(1); c.setAttribute("x1", xx); c.setAttribute("x2", xx); } });
+    xReadouts(d);
+  };
+  var off = function () { ["2", "3", "4"].forEach(function (j) { var c = el("cur" + j); if (c) { c.setAttribute("x1", -9); c.setAttribute("x2", -9); } }); xReadouts(null); };
+  layer.addEventListener("pointerdown", at); layer.addEventListener("pointermove", function (e) { if (e.buttons || e.pointerType === "touch") at(e); });
+  layer.addEventListener("pointerup", off); layer.addEventListener("pointercancel", off); layer.addEventListener("pointerleave", off);
+});
+function renderAllX() { renderCalls(); renderXCharts(); }
+window.setExtras = function (x, sched) {
+  D.x = x || D.x;
+  if (sched && sched.length) { D.sched = sched; window.__sched = sched; renderSched(sched); }
+  buildX();
+  render(); header(null);
+  renderAllX();
+};
+
+// on the main chart: FOMC decisions as ticks along the bottom, the latest day as a hollow
+// circle with its value, and (when the chart ends today) the futures path and the Fed's dots
+function mainExtras(x, y, w, h, m, histW, xf, base, dPath, mainColor) {
+  var s = "", lines = [], taken = [];
+  var main = [];
+  for (var i = 0; i < pts.length; i += Math.max(1, Math.floor(pts.length / 400))) main.push([x(i), y(pts[i].v)]);
+  main.push([x(pts.length - 1), y(pts[pts.length - 1].v)]);
+  lines.push(main);
+  // decisions in view
+  DEC.forEach(function (dc) {
+    if (dc.date < pts[0].date || dc.date > pts[pts.length - 1].date) return;
+    var lo = 0, hi = pts.length - 1;
+    while (lo < hi) { var mid = (lo + hi) >> 1; if (pts[mid].date <= dc.date) lo = mid + 1; else hi = mid; }
+    var xx = x(lo).toFixed(1);
+    s += '<line x1="' + xx + '" x2="' + xx + '" y1="' + (base - (dc.move ? 9 : 6)) + '" y2="' + base + '" stroke="' + decColor(dc) + '" stroke-width="' + (dc.move ? 2.2 : 1.4) + '"/>';
+  });
+  var lx = x(pts.length - 1), ly = y(pts[pts.length - 1].v), P = [m.l, w - m.r - 2, m.t, base - 10];
+  var key = el("aheadKey");
+  key.innerHTML = (FUTC ? '<span><i style="background:repeating-linear-gradient(90deg,' + PATHC + ' 0 5px,transparent 5px 8px)"></i>Futures, as SOFR</span><span><i style="background:transparent;border:2px solid ' + PINK + ';width:8px;height:8px;border-radius:50%"></i>Fed median dot, as SOFR</span>' : "") +
+    (DEC.length ? '<span style="color:#98989F;font-weight:500">FOMC ticks: <b style="color:#30D158">cut</b> · <b style="color:#FF453A">hike</b> · hold</span>' : "");
+  key.style.display = key.innerHTML ? "" : "none";
+  if (FUTC) {
+    s += '<line x1="' + lx.toFixed(1) + '" x2="' + lx.toFixed(1) + '" y1="' + m.t + '" y2="' + base + '" stroke="#8E8E93" stroke-opacity="0.6" stroke-dasharray="2 3"/>';
+    s += '<text x="' + (lx + 4).toFixed(1) + '" y="' + (m.t + 10) + '" fill="#8E8E93" font-size="10" font-weight="600">Ahead</text>';
+    FUTC.meets.forEach(function (mt) { var xx = xf(tOf(mt.date)).toFixed(1); s += '<line x1="' + xx + '" x2="' + xx + '" y1="' + (base - 6) + '" y2="' + base + '" stroke="#8E8E93" stroke-width="1.4"/>'; });
+    var pd = "M" + lx.toFixed(1) + "," + ly.toFixed(1), pl = [[lx, ly]];
+    FUTC.pts.forEach(function (q, k) { if (k % 2 && k !== FUTC.pts.length - 1) return; var xx = xf(q[0]), yy = y(q[1]); pd += "L" + xx.toFixed(1) + "," + yy.toFixed(1); pl.push([xx, yy]); });
+    s += '<path d="' + pd + '" fill="none" stroke="' + PATHC + '" stroke-width="2" stroke-dasharray="5 4" stroke-linejoin="round"/>';
+    lines.push(pl);
+    var lp = FUTC.pts[FUTC.pts.length - 1], ex = xf(lp[0]), ey = y(lp[1]);
+    s += '<circle cx="' + ex.toFixed(1) + '" cy="' + ey.toFixed(1) + '" r="3" fill="' + PATHC + '"/>';
+    FUTC.dots.forEach(function (dt) { s += '<circle cx="' + xf(dt.t).toFixed(1) + '" cy="' + y(dt.v).toFixed(1) + '" r="4.5" fill="#1C1C1E" stroke="' + PINK + '" stroke-width="2"/>'; });
+    // labels: today first, then the path's end, then the dots
+    var lab = function (xx, yy, txt, col) { var tw = txt.length * 6.1 + 4, bx = endSpot(xx, yy, tw, 13, P, lines, taken); s += '<text x="' + (bx[0] + 2).toFixed(1) + '" y="' + (bx[1] + 10.5).toFixed(1) + '" fill="' + col + '" font-size="11" font-weight="700">' + txt + "</text>"; };
+    s += '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="#1C1C1E" stroke="' + mainColor + '" stroke-width="2"/>';
+    lab(lx, ly, pct(pts[pts.length - 1].v), mainColor);
+    lab(ex, ey, pct(lp[1]), PATHC);
+    FUTC.dots.forEach(function (dt) { lab(xf(dt.t), y(dt.v), String.fromCharCode(8217) + dt.y.slice(2) + " " + pct(dt.v), PINK); });
+    s += '<text x="' + (w - m.r) + '" y="' + (h - 6) + '" fill="#98989F" font-size="11" text-anchor="end">' + mYr(isoOf(FUTC.t1)) + "</text>";
+  } else {
+    s += '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="#1C1C1E" stroke="' + mainColor + '" stroke-width="2"/>';
+    var txt = pct(pts[pts.length - 1].v), tw = txt.length * 6.1 + 4, bx = endSpot(lx, ly, tw, 13, [m.l, w - 2, m.t, base - 10], lines, taken);
+    s += '<text x="' + (bx[0] + 2).toFixed(1) + '" y="' + (bx[1] + 10.5).toFixed(1) + '" fill="' + mainColor + '" font-size="11" font-weight="700">' + txt + "</text>";
+  }
+  return s;
+}
+// holding the chart right of today: the expected 30-day average that day
+function scrubFuture(px) {
+  var span = geo.w - geo.m.l - geo.m.r - geo.hw, t = FUTC.t0 + (px - geo.m.l - geo.hw) / span * (FUTC.t1 - FUTC.t0);
+  var p = futAt(FUTC, t);
+  if (!p) return;
+  var cx = geo.xf(p[0]), cy = geo.y(p[1]);
+  el("cur").setAttribute("visibility", "visible");
+  el("curLine").setAttribute("x1", cx); el("curLine").setAttribute("x2", cx);
+  el("curDot").setAttribute("cx", cx); el("curDot").setAttribute("cy", cy);
+  var delta = p[1] - D.pts[N - 1].v;
+  el("value").textContent = fmtV(p[1]);
+  el("change").textContent = fmtC(delta); el("change").style.color = colorFor(delta);
+  var mt = null; FUTC.meets.forEach(function (q) { if (tOf(q.date) < p[0]) mt = q; });
+  var dot = null; FUTC.dots.forEach(function (q) { if (Math.abs(q.t - p[0]) < 12 * DAY) dot = q; });
+  el("sub").textContent = "Expected " + fmtDate(isoOf(p[0])) + " (futures)  ·  overnight " + p[2].toFixed(2) + "%" + (mt ? " after " + mShort(mt.date) : "") + (dot ? "  ·  Fed dot " + dot.ff.toFixed(2) + "% fed funds" : "");
+}
+
+function endSpot(x, y, tw, th, P, lines, taken) {
+  var c = [[x + 6, y - th / 2], [x - tw / 2, y - 7 - th], [x - tw / 2, y + 7], [x - tw - 6, y - th / 2], [x + 6, y - th - 5], [x + 6, y + 5], [x - tw / 2, y - 19 - th], [x - tw / 2, y + 19]];
+  var hits = function (b) {
+    var n = 0;
+    taken.forEach(function (o) { if (b[0] < o[2] + 3 && o[0] < b[2] + 3 && b[1] < o[3] + 2 && o[1] < b[3] + 2) n += 10; });
+    lines.forEach(function (L) {
+      var ln = L.p || L, wt = L.w || 1;
+      for (var i = 1; i < ln.length; i++) {
+        var p = ln[i - 1], q = ln[i];
+        if (Math.max(p[0], q[0]) < b[0] - 1 || Math.min(p[0], q[0]) > b[2] + 1 || Math.max(p[1], q[1]) < b[1] - 1 || Math.min(p[1], q[1]) > b[3] + 1) continue;
+        var k = Math.max(1, Math.ceil(Math.max(Math.abs(q[0] - p[0]), Math.abs(q[1] - p[1])) / 2));
+        for (var j = 0; j <= k; j++) { var sx = p[0] + (q[0] - p[0]) * j / k, sy = p[1] + (q[1] - p[1]) * j / k; if (sx >= b[0] - 1 && sx <= b[2] + 1 && sy >= b[1] - 1 && sy <= b[3] + 1) { n += wt; break; } }
+      }
+    });
+    return n;
+  };
+  var best = null, bn = 1e9;
+  c.forEach(function (pt, k) {
+    // the spots centered over or under the dot slide sideways to stay inside the plot
+    var x0 = k === 1 || k === 2 || k > 5 ? Math.max(P[0], Math.min(P[1] - tw, pt[0])) : pt[0], b = [x0, pt[1], x0 + tw, pt[1] + th];
+    if (b[0] < P[0] || b[2] > P[1] || b[1] < P[2] || b[3] > P[3]) return;
+    var n = hits(b); if (n < bn) { bn = n; best = b; }
+  });
+  if (!best) { var bx = Math.max(P[0], Math.min(P[1] - tw, x - tw / 2)), by = Math.max(P[2], Math.min(P[3] - th, y - 7 - th)); best = [bx, by, bx + tw, by + th]; }
+  taken.push(best);
+  return best;
+}
 // ---- Touch handling ----
 // One finger scrubs. Where the payload enables zoom: two fingers pinch to
 // zoom the time axis and drag to pan, and a double-tap resets to the last
@@ -1758,7 +2527,7 @@ var pendingWin = null, rafId = 0, lastTap = null;
 function fingerIds() { return Object.keys(fingers); }
 function plotBox() {
   var rect = svg.getBoundingClientRect();
-  return { left: rect.left + geo.m.l, width: geo.w - geo.m.l - geo.m.r };
+  return { left: rect.left + geo.m.l, width: geo.hw || (geo.w - geo.m.l - geo.m.r) };
 }
 function pinchNow() {
   var k = fingerIds(), p = fingers[k[0]], q = fingers[k[1]];
@@ -1912,12 +2681,134 @@ if (BAND) {
   el("mix").style.display = "block";
 })();
 
+// ---- Release schedule: sources by next update, the first few shown, tap for all
+var schedAll = false, SM = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"], SW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+function schedMd(t) { return SM[t.getMonth()] + " " + t.getDate(); }
+function schedWin(r) { var a = new Date(r.next), b = new Date(r.to || r.next); return schedMd(a) === schedMd(b) ? schedMd(a) : a.getMonth() === b.getMonth() ? schedMd(a) + "–" + b.getDate() : schedMd(a) + "–" + schedMd(b); }
+function schedAgo(iso) { var m = Math.round((Date.now() - Date.parse(iso)) / 60000); return m < 60 ? Math.max(1, m) + " min ago" : m < 48 * 60 ? Math.round(m / 60) + " hrs ago" : Math.round(m / 1440) + " days ago"; }
+// { main, sub, late } for the next-update column
+function schedState(r) {
+  if (!r.next) return { main: '<span style="color:#8E8E93">not scheduled</span>', sub: "" };
+  var now = Date.now(), from = Date.parse(r.next), to = Date.parse(r.to || r.next) + 864e5;
+  if (!r.approx) {
+    if (from < now) return { main: '<span style="color:#FF9F0A">posting</span>', sub: "" };
+    var t = new Date(from), h = t.getHours() % 12 || 12, mi = t.getMinutes();
+    return { main: (from - now < 6 * 864e5 ? SW[t.getDay()] + " " : "") + schedMd(t) + ", " + h + (mi ? ":" + (mi < 10 ? "0" : "") + mi : "") + (t.getHours() >= 12 ? "p" : "a"), sub: "" };
+  }
+  if (now < from) return { main: "about " + schedWin(r), sub: "" };
+  if (now <= to) { var dd = Math.floor((now - from) / 864e5), endD = new Date(Date.parse(r.to || r.next)); return { main: '<span style="color:#FF9F0A">due now</span>', sub: "since " + schedMd(new Date(from)) + (dd >= 1 ? " (" + dd + (dd === 1 ? " day" : " days") + ")" : "") + (r.to && r.to !== r.next ? "<br>late after " + schedMd(endD) : ""), late: true }; }
+  var days = Math.max(1, Math.floor((now - to) / 864e5) + 1);
+  return { main: '<span style="color:#FF9F0A">' + days + (days === 1 ? " day" : " days") + " late</span>", sub: "was due by " + schedMd(new Date(Date.parse(r.to || r.next))), late: true };
+}
+// why it isn't in yet, from the widget's last look at the source
+function schedWhy(r) {
+  var s = "";
+  if (r.cadence && r.cadence.indexOf("not fetched") === 0) return "Not fetched automatically: its numbers are typed into the script each spring, so this stays late until the script is updated.";
+  if (r.err) s = "Last check failed: " + r.err;
+  else if (r.checked) s = (Date.parse(r.checked) < Date.parse(r.next) ? "Last checked " + schedAgo(r.checked) + ", before it was due" : "Checked " + schedAgo(r.checked) + ": not posted yet");
+  else s = "Not posted yet";
+  return s + (r.cadence ? " (" + r.cadence + ")" : "") + ".";
+}
+function schedEsc(t) { return String(t).split("&").join("&amp;").split("<").join("&lt;"); }
+function renderSched(rows) {
+  var box = document.getElementById("sched");
+  if (!box) return;
+  rows = (rows || []).slice().sort(function (p, q) { return (p.next ? Date.parse(p.next) : 9e15) - (q.next ? Date.parse(q.next) : 9e15); });
+  if (!rows.length) { box.style.display = "none"; return; }
+  box.style.display = "";
+  var show = schedAll ? rows : rows.slice(0, 3);
+  box.innerHTML = '<div class="schedHead"><b>Release schedule</b><span>latest · next update (your time)</span></div>' + (FIXNOTE ? '<div class="fixMsg ok">' + schedEsc(FIXNOTE) + "</div>" : "") +
+    show.map(function (r) {
+      var st = schedState(r);
+      return '<div class="schedRow"><span class="schedName">' + schedEsc(r.name) + (r.every ? "<i>" + schedEsc(r.every) + "</i>" : "") + (st.late ? '<i class="schedWhy">' + schedEsc(schedWhy(r)) + "</i>" : "") + (st.late ? fixBtn(r) : "") + '</span><span class="schedLast">' + schedEsc(r.last) + '</span><span class="schedNext">' + st.main + (st.sub ? "<i>" + st.sub + "</i>" : "") + "</span></div>" + (st.late && FIXOPEN[r.name] ? fixPanel(r, st) : "");
+    }).join("") +
+    (rows.length > 3 ? '<div class="schedMore">' + (schedAll ? "Show fewer" : "All " + rows.length + " sources") + "</div>" : "");
+}
+document.addEventListener("click", function (e) { var t = e.target && e.target.closest ? e.target.closest(".schedMore") : null; if (!t) return; schedAll = !schedAll; renderSched(window.__sched); });
+// ---------- Fix panel: page side (shared by the widgets with the standard release schedule) ----------
+// Late rows get "Fix ›": details, Retry now, Open the source, Copy report for Claude.
+// Page code: no backticks, no dollar-brace, no backslashes. Master copy: tools/fix_kit_page.js.
+var FIXOPEN = {}, FIXMSG = {}, FIXBUSY = {}, FIXNOTE = "";
+(function () {
+  var css = document.createElement("style");
+  css.textContent = ".fixBtn{display:inline-block;margin-top:5px;font:inherit;font-size:11.5px;font-weight:600;color:#FF9F0A;background:rgba(255,159,10,0.14);border:none;border-radius:8px;padding:4px 10px}" +
+    ".fixPanel{margin:2px 0 8px;padding:9px 10px;border-radius:10px;background:#1C1C1E;border:1px solid #3A3A3C;font-size:11.5px;color:#C7C7CC;line-height:1.4}" +
+    ".fixPanel b{color:#E5E5EA;font-weight:600}.fixPanel .err{color:#FF9F0A;word-break:break-word}" +
+    ".fixActs{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}.fixActs button{flex:1 1 auto;font:inherit;font-size:12px;font-weight:600;color:#E5E5EA;background:#2C2C2E;border:none;border-radius:9px;padding:8px;min-height:34px}" +
+    ".fixActs button.primary{color:#1C1C1E;background:#FF9F0A}.fixActs button:disabled{opacity:0.5}" +
+    ".fixMsg{margin-top:7px;color:#98989F;font-size:11.5px}.fixMsg.ok{color:#30D158}.fixMsg.bad{color:#FF9F0A}";
+  document.head.appendChild(css);
+})();
+function fixCT(t) {
+  if (!t) return "never";
+  try { return new Date(t).toLocaleString("en-US", { timeZone: "America/Chicago", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " CT"; }
+  catch (e) { return String(t); }
+}
+function fixHost(u) { var m = String(u || "").match(/^https?:..([^/]+)/); return m ? m[1] : ""; }
+function fixText(h) { var d = document.createElement("div"); d.innerHTML = h || ""; return d.textContent; }
+function fixRow(k) { return (window.__sched || []).filter(function (r) { return r.name === k; })[0]; }
+function fixBtn(r) { return '<button class="fixBtn" data-fix="' + schedEsc(r.name) + '">' + (FIXOPEN[r.name] ? "Close ‹" : "Fix ›") + "</button>"; }
+function fixPanel(r, st) {
+  var m = FIXMSG[r.name], busy = FIXBUSY[r.name];
+  return '<div class="fixPanel">' +
+    "<div><b>Status:</b> " + schedEsc(fixText(st.main)) + (st.sub ? ", " + schedEsc(fixText(st.sub)) : "") + "</div>" +
+    "<div><b>Last checked:</b> " + schedEsc(fixCT(r.checked)) + "</div>" +
+    (r.err ? '<div><b>Error:</b> <span class="err">' + schedEsc(r.err) + "</span></div>" : "<div><b>Error:</b> none; the source answered, but the new release isn't in it yet.</div>") +
+    (r.page ? "<div><b>Source:</b> " + schedEsc(fixHost(r.page)) + "</div>" : "") +
+    '<div class="fixActs"><button class="primary" data-fixkey="' + schedEsc(r.name) + '" data-fixact="retry"' + (busy ? " disabled" : "") + ">" + (busy ? "Refreshing…" : "Retry now") + "</button>" +
+    (r.page ? '<button data-fixkey="' + schedEsc(r.name) + '" data-fixact="open">Open the source</button>' : "") +
+    '<button data-fixkey="' + schedEsc(r.name) + '" data-fixact="copy">Copy report for Claude</button></div>' +
+    (m ? '<div class="fixMsg ' + (m.ok ? "ok" : "bad") + '">' + schedEsc(m.msg) + "</div>" : "") + "</div>";
+}
+function fixReport(r, st) {
+  var NL = String.fromCharCode(10);
+  var when = function (t) { if (!t || isNaN(Date.parse(t))) return t || "?"; return r.approx ? new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : fixCT(t); };
+  return ["Housing Widgets · " + (document.title || "__FIX_NAME__") + ": source not coming through",
+    "Source: " + r.name + (r.every ? " (" + r.every + ")" : ""),
+    "Status: " + fixText(st.main) + (st.sub ? ", " + fixText(st.sub) : ""),
+    "Latest data shown: " + r.last,
+    "Due: " + when(r.next) + (r.to && r.to !== r.next ? " to " + when(r.to) : ""),
+    "Last checked: " + fixCT(r.checked),
+    "Error: " + (r.err || "none (source answered; release not in it yet)"),
+    "Why shown: " + schedWhy(r),
+    "Source page: " + (r.page || "none listed"),
+    "Report made: " + fixCT(Date.now())].join(NL);
+}
+document.addEventListener("click", function (e) {
+  var t = e.target && e.target.closest ? e.target.closest("[data-fix],[data-fixact]") : null;
+  if (!t) return;
+  var k = t.getAttribute("data-fix");
+  if (k != null) { FIXOPEN[k] = !FIXOPEN[k]; renderSched(window.__sched); return; }
+  var key = t.getAttribute("data-fixkey"), act = t.getAttribute("data-fixact"), r = fixRow(key);
+  if (!r) return;
+  if (act === "open") { if (r.page) window.__openUrl = r.page; return; }
+  if (act === "retry") { FIXBUSY[key] = true; FIXMSG[key] = null; FIXNOTE = ""; window.__fixReq = { key: key, action: "retry" }; }
+  if (act === "copy") window.__fixReq = { key: key, action: "copy", text: fixReport(r, schedState(r)) };
+  renderSched(window.__sched);
+});
+window.__takeFix = function () { var q = window.__fixReq; window.__fixReq = null; return q ? JSON.stringify(q) : null; };
+window.__takeOpen = function () { var u = window.__openUrl; window.__openUrl = null; return u || null; };
+window.fixDone = function (res) {
+  if (!res || res.key == null) return;
+  FIXBUSY[res.key] = false;
+  var r = fixRow(res.key), st = r ? schedState(r) : null;
+  if (res.after) res = { key: res.key, ok: !(st && st.late), msg: !r ? "Refreshed." : st.late ? "Still late after refreshing. " + schedWhy(r) : "Up to date now: latest " + r.last + "." };
+  FIXMSG[res.key] = res;
+  if (r && st && st.late) FIXOPEN[res.key] = true;
+  else { FIXOPEN[res.key] = false; FIXNOTE = (r ? r.name + ": " : "") + res.msg; }
+  renderSched(window.__sched);
+};
+// ---------- end Fix panel (page) ----------
+window.__sched = D.sched || []; renderSched(window.__sched);
+buildX();
 el("ticker").textContent = D.ticker;
 el("name").textContent = D.name;
 if (D.staleNote) { el("staleNote").textContent = D.staleNote; el("staleNote").style.display = ""; }
 el("unit").textContent = D.unit;
 el("note").textContent = D.note;
 select("3M");
+renderAllX();
+window.addEventListener("resize", renderAllX);
 // For the Share button: what this view is and how current
 window.shareInfo = function () {
   var p = D.pts[D.pts.length - 1].date.split("-");
@@ -1929,15 +2820,341 @@ window.shareInfo = function () {
 </body>
 </html>`;
 
-async function presentDetail(payload) {
+async function presentDetail(payload, data) {
   // A script can supply its own PDF layout (PRINT_PAGE_JS); others use the general one
   const print = typeof PRINT_PAGE_JS !== "undefined" ? PRINT_PAGE_JS : "";
-  const html = DETAIL_HTML.replace("__DATA__", () => JSON.stringify(payload))
+  const htmlFor = (p) => DETAIL_HTML.replace("__DATA__", () => JSON.stringify(p))
     .replace("__PRINT__", () => print)
     .replace("__SHARE__", () => SHARE_PAGE_JS);
   const wv = updWV(new WebView());
-  await wv.loadHTML(...updArgs(html));
-  await presentWithSharing(wv, async () => {});
+  await wv.loadHTML(...updArgs(htmlFor(payload)));
+  // the page opens with what's saved; the extras (FRED, the Fed's calendar, futures) fill in after
+  await presentWithSharing(wv, async (isOpen) => {
+    const push = async (ex) => {
+      let sched = [];
+      try { sched = fixPages(await sofrSchedule(data, ex)); } catch (e) {}
+      if (isOpen()) await wv.evaluateJavaScript(`window.setExtras && window.setExtras(${JSON.stringify(extraPayload(ex))}, ${JSON.stringify(sched)});0`);
+    };
+    let first = null;
+    const firstDone = new Promise((r) => { first = r; });
+    FIX_RETRY = async () => {
+      await firstDone;
+      try { data = await getData(); } catch (e) {}
+      await push(await refreshExtras(true));
+    };
+    try { await push(await refreshExtras(false)); } catch (e) {}
+    first();
+  });
+}
+
+
+// ---------- Full view extras: where SOFR is headed, the Fed's range, repo stress ----------
+// All read when the full view opens (and saved, so the page draws at once next time):
+// - FRED, daily: overnight SOFR (SOFR) and its 99th percentile (SOFR99), the effective fed
+//   funds rate (EFFR), interest on reserve balances (IORB), the target range (DFEDTARL/U),
+//   overnight reverse repo (RRPONTSYD, $B); weekly: bank reserves (WRESBAL, $M).
+// - FRED (ALFRED vintages): the Fed's median dot (FEDTARMD), each projection round.
+// - The FOMC calendar (federalreserve.gov), weekly.
+// - Fed funds futures (CBOT ZQ, prices from Yahoo), every 2 hours: the expected effective
+//   rate after each of the next 8 meetings, the way CME's FedWatch works it out (the same
+//   method as the Inflation widget), turned into SOFR by adding SOFR's average gap to fed
+//   funds over the last 20 days. Also as priced a week and a month ago.
+const EXTRA_FILE = "sofr30-extra-v1.json";
+const PATH_EVERY_H = 2;
+const FOMC_EVERY_D = 7;
+const PATH_MEETINGS = 8;
+const SPREAD_DAYS = 20;
+const FED = "https://www.federalreserve.gov";
+const MONF = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+const MONTHS_RE = MONF.join("|");
+const BROWSER_UA = "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1";
+function isoDay(d) { return d.toISOString().slice(0, 10); }
+function todayCT() { return centralParts(new Date()).ymd; }
+function extraRead() { try { const fm = FileManager.local(), p = fm.joinPath(fm.documentsDirectory(), EXTRA_FILE); if (fm.fileExists(p)) return JSON.parse(fm.readString(p)); } catch (e) {} return {}; }
+function extraWrite(o) { try { const fm = FileManager.local(); fm.writeString(fm.joinPath(fm.documentsDirectory(), EXTRA_FILE), JSON.stringify(o)); } catch (e) {} }
+const errText = (e) => String((e && e.message) || e).slice(0, 160);
+
+async function getText(urls, ua) {
+  let last = null;
+  for (const u of urls) {
+    try {
+      const r = new Request(u);
+      r.headers = { "User-Agent": ua || BROWSER_UA };
+      r.timeoutInterval = 25;
+      const t = await r.loadString();
+      const code = (r.response && r.response.statusCode) || 0;
+      if (code === 200 && t) return t;
+      last = new Error(`${u.split("/")[2]} answered HTTP ${code}`);
+    } catch (e) { last = new Error(`couldn't reach ${u.split("/")[2]} (${String((e && e.message) || e).slice(0, 60)})`); }
+  }
+  throw last || new Error("couldn't load");
+}
+function htmlLines(html) {
+  return String(html)
+    .replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<(br|\/p|\/div|\/li|\/tr|\/td|\/th|\/h\d|\/strong|\/a|\/span)\b[^>]*>/gi, "$&\n")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&ldquo;|&rdquo;|&quot;/g, '"').replace(/&ndash;/g, "–")
+    .split("\n").map((l) => l.replace(/\s+/g, " ").trim()).filter((l) => l);
+}
+// fomccalendars.htm: "2026 FOMC Meetings", then a month ("September" or "April/May") and its
+// days ("15-16*": the asterisk means projections). Same reader as the Inflation widget.
+function parseFomc(lines) {
+  const out = [];
+  let year = null;
+  const monthIdx = (n) => MONF.findIndex((x) => x.toLowerCase() === n.toLowerCase());
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i];
+    const y = l.match(/^(\d{4}) FOMC Meetings/);
+    if (y) { year = +y[1]; continue; }
+    if (!year) continue;
+    const mo = l.match(new RegExp(`^(${MONTHS_RE})(?:/(${MONTHS_RE}))?$`));
+    if (!mo) continue;
+    const nx = lines[i + 1] || "", d = nx.match(/^(\d{1,2})(?:-(\d{1,2}))?(\*)?/);
+    if (!d) continue;
+    const m1 = monthIdx(mo[1]), m2 = mo[2] ? monthIdx(mo[2]) : m1, d1 = +d[1], d2 = d[2] ? +d[2] : d1;
+    if (/unscheduled|notation/i.test(nx)) { i++; continue; }
+    out.push({ start: isoDay(new Date(Date.UTC(year, m1, d1))), end: isoDay(new Date(Date.UTC(year + (m2 < m1 ? 1 : 0), m2, d2))), sep: !!d[3] });
+    i++;
+  }
+  return out;
+}
+async function getFomc() {
+  const meetings = parseFomc(htmlLines(await getText([`${FED}/monetarypolicy/fomccalendars.htm`])));
+  if (!meetings.length) throw new Error("couldn't read the FOMC calendar (federalreserve.gov changed its page?)");
+  return { at: Date.now(), meetings: meetings.sort((a, b) => a.end.localeCompare(b.end)) };
+}
+
+// ---- fed funds futures (CBOT ZQ via Yahoo): the market's expected rate after each meeting
+const ZQ_CODES = "FGHJKMNQUVXZ";
+let ZQ_PX_AT = 0; // when Yahoo's newest futures price traded (ms)
+function ymNext(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 12 ? `${y + 1}-01` : `${y}-${String(m + 1).padStart(2, "0")}`; }
+function ymPrev(ym) { const y = +ym.slice(0, 4), m = +ym.slice(5, 7); return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`; }
+function ymDays(ym) { return new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5, 7), 0)).getUTCDate(); }
+function zqSymbol(ym) { return "ZQ" + ZQ_CODES[+ym.slice(5, 7) - 1] + ym.slice(2, 4) + ".CBT"; }
+async function zqCloses(ym) {
+  const sym = zqSymbol(ym);
+  let last = null;
+  for (const host of ["query1.finance.yahoo.com", "query2.finance.yahoo.com"]) {
+    try {
+      const r = new Request(`https://${host}/v8/finance/chart/${encodeURIComponent(sym)}?range=3mo&interval=1d`);
+      r.headers = { "User-Agent": BROWSER_UA };
+      r.timeoutInterval = 15;
+      const txt = await r.loadString(), code = (r.response && r.response.statusCode) || 0;
+      let j = null;
+      try { j = JSON.parse(txt); } catch (e) { throw new Error(`HTTP ${code}`); }
+      const res = j && j.chart && j.chart.result && j.chart.result[0];
+      if (!res || !res.timestamp) throw new Error((j && j.chart && j.chart.error && j.chart.error.description) || `HTTP ${code}, no prices`);
+      const off = (res.meta && res.meta.gmtoffset) || 0, cl = ((res.indicators || {}).quote || [{}])[0].close || [], by = {};
+      res.timestamp.forEach((t, i) => { if (cl[i] != null && cl[i] > 80 && cl[i] < 101) by[new Date((t + off) * 1000).toISOString().slice(0, 10)] = +cl[i]; });
+      const meta = res.meta || {};
+      if (meta.regularMarketPrice > 80 && meta.regularMarketTime) { by[new Date((meta.regularMarketTime + off) * 1000).toISOString().slice(0, 10)] = +meta.regularMarketPrice; ZQ_PX_AT = Math.max(ZQ_PX_AT, meta.regularMarketTime * 1000); }
+      if (!Object.keys(by).length) throw new Error("no prices");
+      return by;
+    } catch (e) { last = e; }
+  }
+  throw new Error(`${sym}: ${String((last && last.message) || last).slice(0, 60)}`);
+}
+// expected effective rate after each meeting, from one day's prices (FedWatch's method)
+function zqPath(px, effr, meetings, today) {
+  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set(meetings.map((d) => d.slice(0, 7)));
+  let start = null;
+  const out = [];
+  for (const d of meetings) {
+    const ym = d.slice(0, 7), N = ymDays(ym), day = +d.slice(8, 10), nx = ymNext(ym), pv = ymPrev(ym);
+    if (start == null) start = ym === today.slice(0, 7) || mset.has(pv) || implied(pv) == null ? effr : implied(pv);
+    let end = null;
+    if (!mset.has(nx) && implied(nx) != null) end = implied(nx);
+    else if (implied(ym) != null && N > day) end = (implied(ym) - start * day / N) / ((N - day) / N);
+    if (end == null) break;
+    out.push({ date: d, effr: Math.round(end * 1000) / 1000 });
+    start = end;
+  }
+  return out;
+}
+function onOrBefore(by, day) { let best = null; for (const k of Object.keys(by)) if (k <= day && (!best || k > best)) best = k; return best ? { day: best, v: by[best] } : null; }
+function pairsBy(arr) { const by = {}; (arr || []).forEach((p) => { by[p[0]] = p[1]; }); return by; }
+async function getPath(ex) {
+  const F = ex.fomc, ser = ex.ser || {};
+  if (!F || !F.meetings || !F.meetings.length) throw new Error("needs the FOMC calendar first");
+  const today = todayCT();
+  const meets = F.meetings.map((m) => m.end).sort();
+  const ahead = meets.filter((d) => d >= today).slice(0, PATH_MEETINGS);
+  if (!ahead.length) throw new Error("no FOMC meetings ahead on the Fed's calendar");
+  const effrBy = pairsBy(ser.effr), sofrBy = pairsBy(ser.on);
+  if (!Object.keys(effrBy).length) throw new Error("needs the effective fed funds rate (EFFR) from FRED");
+  // SOFR's gap to fed funds: the average over the last 20 days both posted
+  const both = Object.keys(sofrBy).filter((d) => effrBy[d] != null).sort().slice(-SPREAD_DAYS);
+  if (both.length < 5) throw new Error("not enough recent SOFR and EFFR days to set the gap");
+  const spread = both.reduce((t, d) => t + sofrBy[d] - effrBy[d], 0) / both.length;
+  const months = [];
+  for (let ym = today.slice(0, 7), last = ymNext(ahead[ahead.length - 1].slice(0, 7)); ym <= last; ym = ymNext(ym)) months.push(ym);
+  const closes = {}, missing = [];
+  ZQ_PX_AT = 0;
+  for (const ym of months) {
+    try { closes[ym] = await zqCloses(ym); } catch (e) { missing.push(errText(e)); }
+    await new Promise((r) => Timer.schedule(150, false, r));
+  }
+  if (!closes[today.slice(0, 7)] && !closes[ymNext(today.slice(0, 7))]) throw new Error(`Yahoo didn't give fed funds futures prices (${missing[0] || "no answer"})`);
+  const asOf = (day) => {
+    const px = {};
+    let latest = null;
+    Object.entries(closes).forEach(([ym, by]) => { const c = onOrBefore(by, day); if (c) { px[ym] = c.v; if (!latest || c.day > latest) latest = c.day; } });
+    const e = onOrBefore(effrBy, day);
+    if (!latest || !e) return null;
+    return { day: latest, m: zqPath(px, e.v, meets.filter((d) => d > latest).slice(0, PATH_MEETINGS + 2), latest) };
+  };
+  const now = asOf(today);
+  if (!now || !now.m.length) throw new Error("couldn't work out the path from the futures prices");
+  const wk = asOf(addDays(now.day, -7)), mo = asOf(addDays(now.day, -30));
+  const at = (o, d) => { const x = o && o.m.find((y) => y.date === d); return x ? Math.round((x.effr + spread) * 1000) / 1000 : null; };
+  return {
+    at: Date.now(), day: now.day, pxAt: ZQ_PX_AT || null, spread: Math.round(spread * 1000) / 1000, spreadDays: both.length,
+    wkDay: wk && wk.day, moDay: mo && mo.day, missing: missing.slice(0, 3),
+    meetings: now.m.slice(0, PATH_MEETINGS).map((x) => ({ date: x.date, effr: x.effr, sofr: Math.round((x.effr + spread) * 1000) / 1000, wk: at(wk, x.date), mo: at(mo, x.date) })),
+  };
+}
+
+// ---- FRED series for the range and repo-stress charts, and the Fed's dots
+const EXTRA_SERIES = [["on", "SOFR"], ["p99", "SOFR99"], ["effr", "EFFR"], ["iorb", "IORB"], ["lo", "DFEDTARL"], ["up", "DFEDTARU"], ["rrp", "RRPONTSYD"], ["res", "WRESBAL"]];
+async function fredPairs(id, start) {
+  const j = await fredJSON(`https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${FRED_KEY}&file_type=json&observation_start=${start}`);
+  if (!j || !j.observations) throw new Error(`FRED: ${(j && j.error_message) || "no data"} for ${id}`);
+  return j.observations.filter((o) => o.value !== ".").map((o) => [o.date, +o.value]);
+}
+// the median dot for each year, as each projection round had it (ALFRED vintages)
+async function getDots() {
+  const j = await fredJSON(`https://api.stlouisfed.org/fred/series/observations?series_id=FEDTARMD&api_key=${FRED_KEY}&file_type=json&realtime_start=2023-01-01&realtime_end=9999-12-31`);
+  if (!j || !j.observations) throw new Error(`FRED: ${(j && j.error_message) || "no data"} for FEDTARMD`);
+  const obs = j.observations.filter((o) => o.value !== ".");
+  const rounds = [...new Set(obs.map((o) => o.realtime_start))].sort();
+  const out = rounds.map((r) => {
+    const vals = {};
+    obs.forEach((o) => { if (o.realtime_start <= r && (o.realtime_end >= r)) vals[o.date.slice(0, 4)] = +o.value; });
+    return { asOf: r, vals };
+  }).filter((x) => Object.keys(x.vals).length);
+  if (!out.length) throw new Error("no projection rounds for FEDTARMD");
+  return out.slice(-5);
+}
+async function refreshExtras(force) {
+  const ex = extraRead(), start = daysAgo(DETAIL_DAYS_BACK);
+  ex.ser = ex.ser || {}; ex.serErr = {};
+  for (const [k, id] of EXTRA_SERIES) {
+    try { ex.ser[k] = await fredPairs(id, start); } catch (e) { ex.serErr[k] = `${id}: ${errText(e)}`; }
+  }
+  ex.serAt = Date.now();
+  try { ex.dots = await getDots(); ex.dotsErr = null; } catch (e) { ex.dotsErr = errText(e); }
+  if (force || !ex.fomc || Date.now() - ex.fomc.at > FOMC_EVERY_D * 864e5) {
+    try { ex.fomc = await getFomc(); ex.fomcErr = null; } catch (e) { ex.fomcErr = errText(e); }
+  }
+  if (force || !ex.path || ex.pathErr || Date.now() - ex.path.at > PATH_EVERY_H * 3600e3) {
+    ex.pathTried = Date.now();
+    try { ex.path = await getPath(ex); ex.pathErr = null; } catch (e) { ex.pathErr = errText(e); }
+  }
+  extraWrite(ex);
+  return ex;
+}
+function extraPayload(ex) {
+  if (!ex || !ex.ser) return null;
+  const today = todayCT();
+  return {
+    ser: ex.ser, serErr: ex.serErr || {}, dots: ex.dots || null, dotsErr: ex.dotsErr || null,
+    meetings: ((ex.fomc && ex.fomc.meetings) || []), fomcErr: ex.fomcErr || null,
+    path: ex.path && ex.path.meetings && ex.path.meetings.some((m) => m.date >= today) ? ex.path : null, pathErr: ex.pathErr || null, today,
+  };
+}
+// the gray line on the widget face: the futures-implied SOFR after the next meeting
+function faceNext() {
+  const ex = extraRead(), p = ex.path, today = todayCT();
+  if (!p || !p.meetings || Date.now() - p.at > 3 * 864e5) return null;
+  const m = p.meetings.find((x) => x.date >= today);
+  if (!m) return null;
+  return `After ${MONF[+m.date.slice(5, 7) - 1].slice(0, 3)} ${+m.date.slice(8, 10)}: ${m.sofr.toFixed(2)}%`;
+}
+
+// ---------- Release schedule (shown at the top of the full screen) ----------
+const SCHED_FILE = "release-calendar-v1.json";
+function schedFile() { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), SCHED_FILE); }
+function schedRead() { try { const fm = FileManager.local(), p = schedFile(); if (fm.fileExists(p)) return JSON.parse(fm.readString(p)); } catch (e) {} return {}; }
+function schedWrite(o) { try { FileManager.local().writeString(schedFile(), JSON.stringify(o)); } catch (e) {} }
+const schedIso = (d) => d.toISOString().slice(0, 10);
+async function schedFredDates(seriesId, apiKey) {
+  const all = schedRead(), kept = all[seriesId], today = schedIso(new Date());
+  if (kept && kept.checked && (Date.now() - new Date(kept.checked).getTime()) / 864e5 < 3 && (kept.dates || []).some((d) => d >= today)) return kept.dates;
+  try {
+    const base = "https://api.stlouisfed.org/fred";
+    const rel = await fredJSON(`${base}/series/release?series_id=${seriesId}&api_key=${apiKey}&file_type=json`);
+    const id = rel && rel.releases && rel.releases[0] && rel.releases[0].id;
+    if (!id) throw new Error("no release");
+    const r = await fredJSON(`${base}/release/dates?release_id=${id}&api_key=${apiKey}&file_type=json&include_release_dates_with_no_data=true&sort_order=desc&limit=60`);
+    const dates = ((r && r.release_dates) || []).map((x) => x.date).sort();
+    all[seriesId] = { dates, checked: new Date().toISOString() };
+    schedWrite(all);
+    return dates;
+  } catch (e) { return (kept && kept.dates) || []; }
+}
+function schedNy(date, hh, mm) {
+  const [y, mo, d] = date.split("-").map(Number), want = Date.UTC(y, mo - 1, d, hh, mm);
+  let t = want + 5 * 3600 * 1000;
+  const fmt = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", hourCycle: "h23", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+  for (let i = 0; i < 2; i++) { const p = {}; fmt.formatToParts(new Date(t)).forEach((x) => (p[x.type] = x.value)); t += want - Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour % 24, +p.minute); }
+  return new Date(t);
+}
+async function schedFredRow(r, apiKey) {
+  const dates = await schedFredDates(r.series, apiKey), now = Date.now();
+  let next = null;
+  for (const d of dates) { const t = schedNy(d, r.at[0], r.at[1]); if (t.getTime() > now) { next = t; break; } }
+  return { name: r.name, last: r.last || "", next: next ? next.toISOString() : null, approx: false, every: r.every || "", series: r.series };
+}
+function schedEst(name, last, win, every, chk) {
+  const w = Array.isArray(win) ? win : [win, win], iso2 = (d) => (d ? (typeof d === "string" ? d + "T17:00:00Z" : d.toISOString()) : null);
+  return { name, last: last || "", next: iso2(w[0]), to: iso2(w[1]), approx: true, every: every || "", checked: (chk && chk.checked) || null, err: (chk && chk.err) || null, cadence: (chk && chk.cadence) || "" };
+}
+const SCHED_MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const schedDateName = (d) => (d ? SCHED_MON[+d.slice(5, 7) - 1] + " " + +d.slice(8, 10) : "");
+// a row that missed its time: shown late in orange, with when it was due and why
+function schedLate(name, last, dueIso, every, why, checked, page) {
+  return { name, last: last || "", next: dueIso, to: dueIso, approx: true, every: every || "", err: why || null, checked: checked || null, cadence: "", page: page || undefined };
+}
+async function sofrSchedule(data, ex) {
+  const lastOf = (arr) => (arr && arr.length ? arr[arr.length - 1][0] : "");
+  const now = new Date(), rows = [];
+  const lastD = data.pts.length ? data.pts[data.pts.length - 1].date : "";
+  // the 30-day average: FRED has it about 7:02 am Central each business day
+  if (postIsLate(data, now, ...POST.clock) || data.stale) {
+    const due = centralTime(centralParts(now).ymd, ...POST.clock);
+    rows.push(schedLate("30-day average SOFR", schedDateName(lastD), (due < now ? due : new Date(now.getTime() - 60e3)).toISOString(), "FRED, business days ~7:02a CT",
+      data.stale ? "FRED didn't answer on the last try; showing the saved copy" : "FRED hasn't posted today's value yet", new Date().toISOString(), "https://fred.stlouisfed.org/series/SOFR30DAYAVG"));
+  } else {
+    const t = nextWeekdayAt(now, POST.clock);
+    rows.push({ name: "30-day average SOFR", last: schedDateName(lastD), next: t ? t.toISOString() : null, approx: false, every: "FRED, business days ~7:02a CT", page: "https://fred.stlouisfed.org/series/SOFR30DAYAVG" });
+  }
+  const ser = (ex && ex.ser) || {}, err = (ex && ex.serErr) || {};
+  const fredRow = async (name, series, key, at, every) => {
+    const r = await schedFredRow({ name, series, at, every, last: schedDateName(lastOf(ser[key])) }, FRED_KEY);
+    if (err[key]) { r.approx = true; r.err = err[key]; r.to = r.next = new Date(Date.now() - 864e5).toISOString(); r.checked = new Date(ex.serAt || Date.now()).toISOString(); }
+    return r;
+  };
+  try { rows.push(await fredRow("Overnight SOFR & 99th percentile", "SOFR", "on", [8, 0], "NY Fed, business days")); } catch (e) {}
+  try { rows.push(await fredRow("Reverse repo (ON RRP)", "RRPONTSYD", "rrp", [13, 15], "NY Fed, business days")); } catch (e) {}
+  try { rows.push(await fredRow("Bank reserves (H.4.1)", "WRESBAL", "res", [16, 30], "weekly, Thursday")); } catch (e) {}
+  const today = todayCT(), meets = (ex && ex.fomc && ex.fomc.meetings) || [];
+  const nextM = meets.find((m) => m.end >= today), nextSep = meets.find((m) => m.end >= today && (m.sep || ["03", "06", "09", "12"].includes(m.end.slice(5, 7))));
+  const up = lastOf(ser.up), lo = ser.lo && ser.lo.length ? ser.lo[ser.lo.length - 1][1] : null, upV = ser.up && ser.up.length ? ser.up[ser.up.length - 1][1] : null;
+  if (nextM) rows.push({ name: "Fed target range & IORB", last: lo != null ? `${lo.toFixed(2)}–${upV.toFixed(2)}%` : schedDateName(up), next: schedNy(nextM.end, 14, 0).toISOString(), approx: false, every: "at each FOMC meeting, 2p ET", page: "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm" });
+  if (nextSep) {
+    const d = ex.dots && ex.dots.length ? ex.dots[ex.dots.length - 1].asOf : "";
+    const r = schedEst("Fed's median dot (SEP)", d ? "round of " + schedDateName(d) : "", [nextSep.end, addDays(nextSep.end, 1)], "quarterly, with the projections", { err: ex.dotsErr, checked: ex.serAt ? new Date(ex.serAt).toISOString() : null });
+    r.page = "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm";
+    rows.push(r);
+  }
+  if (ex && ex.pathErr) {
+    rows.push(schedLate("Fed funds futures (CBOT, via Yahoo)", ex.path ? "priced " + schedDateName(ex.path.day) : "", new Date((ex.pathTried || Date.now()) - 864e5).toISOString(), "trading days, re-read every 2 hours", ex.pathErr, ex.pathTried ? new Date(ex.pathTried).toISOString() : null, "https://finance.yahoo.com/quote/ZQ%3DF/"));
+  } else if (ex && ex.path) {
+    rows.push({ name: "Fed funds futures (CBOT, via Yahoo)", last: "priced " + schedDateName(ex.path.day), next: new Date(ex.path.at + PATH_EVERY_H * 3600e3).toISOString(), approx: false, every: "trading days, re-read every 2 hours", page: "https://finance.yahoo.com/quote/ZQ%3DF/" });
+  }
+  if (ex && ex.fomcErr) rows.push(schedLate("FOMC calendar", "", new Date(Date.now() - 864e5).toISOString(), "federalreserve.gov, weekly", ex.fomcErr, null, "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm"));
+  return rows;
 }
 
 // ---------- Run ----------
@@ -1962,7 +3179,10 @@ if (config.runsInWidget || PREVIEW_WIDGET_IN_APP) {
     const data = await getData();
     const payload = detailPayload(data);
     if (data.stale) payload.staleNote = "FRED unreachable · showing data through " + throughLabel(data);
-    await presentDetail(payload);
+    const ex = extraRead();
+    payload.x = extraPayload(ex);
+    try { payload.sched = fixPages(await sofrSchedule(data, ex)); } catch (e) { payload.sched = []; }
+    await presentDetail(payload, data);
   } catch (e) {
     await errorWidget(e.message || e).presentSmall();
   }

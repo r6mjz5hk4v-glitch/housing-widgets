@@ -6,7 +6,7 @@ ROOT = pathlib.Path(__file__).resolve().parent.parent
 SK, PK = (ROOT / "tools/fix_kit_script.js").read_text(), (ROOT / "tools/fix_kit_page.js").read_text()
 S0, S1 = "// ---------- Fix panel: script side (shared)", "// ---------- end Fix panel (script) ----------\n"
 P0, P1 = "// ---------- Fix panel: page side", "// ---------- end Fix panel (page) ----------\n"
-STD = ["BorrowerCreditWidget.js", "MarketRateWidget.js", "MortgageSpreadWidget.js", "NewConstructionWidget.js", "UnemploymentWidget.js"]
+STD = ["BorrowerCreditWidget.js", "MarketRateWidget.js", "MortgageSpreadWidget.js", "NewConstructionWidget.js", "UnemploymentWidget.js", "Sofr30Widget.js"]
 ALL = STD + ["BuilderStocksWidget.js"]
 MORE = 'document.addEventListener("click", function (e) { var t = e.target && e.target.closest ? e.target.closest(".schedMore") : null; if (!t) return; schedAll = !schedAll; renderSched(window.__sched); });\n'
 ROW_A = '''(st.late ? '<i class="schedWhy">' + schedEsc(schedWhy(r)) + "</i>" : "") + '</span><span class="schedLast">\''''
