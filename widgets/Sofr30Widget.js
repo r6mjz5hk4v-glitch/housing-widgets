@@ -526,8 +526,7 @@ function detailPayload(d) {
     note:
       "The 30-day average SOFR: the compounded average of the Secured Overnight Financing Rate " +
       "over a rolling 30 days, published by the New York Fed. It's the usual index for " +
-      "adjustable-rate mortgages. Changes are shown in basis points. Tap an average in the legend " +
-      "to hide or show it. Pinch the chart to zoom in time, drag with two fingers to pan, and " +
+      "adjustable-rate mortgages. Changes are shown in basis points. Pinch the chart to zoom in time, drag with two fingers to pan, and " +
       "double-tap to go back to the last range button. When the chart ends today, the part right of " +
       "today shows where fed funds futures put the 30-day average over the next eight Fed meetings " +
       "(dashed) and the Fed's median dots (circles), both moved onto SOFR; hold it to read a day. " +
@@ -1780,12 +1779,8 @@ var D = __DATA__;
 var GREEN = "#5FC663", RED = "#EB4D3D";
 var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
 var DAYS = { "1W": 7, "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "5Y": 1826 };
-// Moving averages, in trading days
-var MAS = [
-  { n: 5, label: "5D", color: "#FFD60A" },
-  { n: 21, label: "21D", color: "#64D2FF" },
-  { n: 63, label: "63D", color: "#BF5AF2" }
-];
+// No moving averages on this chart: the 30-day average is already an average
+var MAS = [];
 var UNIT_SUFFIX = D.unit === "%" ? "%" : " " + D.unit;
 var svg = document.getElementById("chart");
 var pts = [], mas = [], geo = null, color = GREEN;
@@ -1891,6 +1886,7 @@ function legend(i) {
             '<span>' + (v === null ? "n/a" : fmtV(v)) + '</span></span>';
   }
   el("legend").innerHTML = html;
+  el("legend").style.display = html ? "" : "none";
 }
 
 // Header shows the latest point, or the point under your finger while scrubbing.
@@ -2124,12 +2120,12 @@ function render() {
     s += '<path d="' + d + '" fill="none" stroke="' + mainColor +
          '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/>';
   } else {
-    // Faint fill and a thin, dimmed daily line, so the moving averages lead
+    // Faint fill under the 30-day average, the line itself in full color
     s += '<path d="' + d + "L" + x(pts.length - 1).toFixed(1) + " " + base +
          " L" + x(0).toFixed(1) + " " + base + ' Z" fill="url(#g)"/>';
     s += baseline;
     s += '<path d="' + d + '" fill="none" stroke="' + color +
-         '" stroke-opacity="0.6" stroke-width="1" stroke-linejoin="round" stroke-linecap="round"/>';
+         '" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>';
     s += over;
   }
 
