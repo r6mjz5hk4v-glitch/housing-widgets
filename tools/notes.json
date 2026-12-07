@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-07",
+   "t": "The excess-liquidity key now covers every combination: teal rising, steady, falling or empty against reserves rising, flat or falling (12 patterns, a grid on the PDF). The teal axis no longer shrinks to fit, so a near-empty reverse repo sits on the floor instead of looking full."
+  },
+  {
+   "d": "2026-12-07",
    "t": "The repo charts are titled by their questions (\"Is overnight cash cheap or tight?\"), and the PDF uses the app's titles. Month-end blip is gone from the key: month-end pops now count as Normal, so the tag stops flipping every month-end."
   },
   {
