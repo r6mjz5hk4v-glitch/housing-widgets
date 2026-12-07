@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-07",
+   "t": "Plainer explanations under each repo chart (what it shows, today, what it means for your lines), a new Why-it-happens line in the glyph keys, and slides 3-4 of the PDF explain themselves too. \"Slack\" is now \"excess liquidity\", and \"Fed adding cash back\" is now \"Reserves refilling\" since the Treasury can refill reserves too."
+  },
+  {
+   "d": "2026-12-07",
    "t": "The overnight-cash chart no longer gets flattened by the September 2019 blowup: the axis stops around +60 bps and the spike is drawn as an arrow with its date and peak values (app and PDF)."
   },
   {
