@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "483c5971",
+   "hash": "4f4ac63e",
    "notes": [
+    {
+     "d": "2026-12-06",
+     "t": "The widget's sparkline now runs past today: a dashed line shows where futures put the 30-day average through the next two Fed meetings (the gray text line is gone). Repo charts: right axis fits, the IORB tag sits beside its zero, quarter-ends become small marks on long ranges, and the note explains how to read them."
+    },
     {
      "d": "2026-12-06",
      "t": "Main chart: the part ahead now matches the range you pick (3M shows 3 months ahead, 1Y a year) on one calendar scale, and the axis fits what's on screen, so the history isn't squashed. The cushions chart gets two axes, so reserves' moves show."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-06",
      "t": "Removes the 5-, 21- and 63-day moving-average lines; the 30-day SOFR line now leads the chart in full color."
-    },
-    {
-     "d": "2026-12-06",
-     "t": "Big upgrade: a release schedule at the top; right of today, where fed funds futures put SOFR over the next 8 Fed meetings plus the Fed's median dots, with \"how the call has moved\" tables; Fed decisions as ticks; new sections for SOFR inside the Fed's range and repo stress; a 3-slide PDF. The widget adds a small gray line with the futures-implied SOFR after the next meeting."
     }
    ]
   },

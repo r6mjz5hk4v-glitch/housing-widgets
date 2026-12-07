@@ -506,7 +506,7 @@ function widgetSpec(d) {
     staleDate: d.stale ? throughLabel(d, true) : null,
     rightSub: "bps",
     value: `${last.v.toFixed(2)}%`,
-    nextLine: faceNext(),
+    ahead: facePath(pts),
     clock: postClock(d),
   };
 }
@@ -625,7 +625,7 @@ function postClock(d, now = new Date()) {
 // image down to fit, which keeps the line sharp on any phone.
 const SPARK_SCALE = 2;
 
-function drawChart(pts, w, h, hex) {
+function drawChart(pts, w, h, hex, ahead) {
   const S = SPARK_SCALE;
   const W = w * S;
   const H = h * S;
@@ -635,6 +635,7 @@ function drawChart(pts, w, h, hex) {
   ctx.respectScreenScale = true;
 
   const vals = pts.map((p) => p.v);
+  if (ahead) ahead.pts.forEach((q) => vals.push(q.v));
   let lo = Math.min(...vals);
   let hi = Math.max(...vals);
   if (hi - lo < 1e-9) {
@@ -646,9 +647,12 @@ function drawChart(pts, w, h, hex) {
   // left underneath so the fill has somewhere to finish fading.
   const top = 2 * S;
   const bottom = H * 0.9;
-  const x = (i) => (pts.length === 1 ? W / 2 : S + (i * (W - 2 * S)) / (pts.length - 1));
+  // with a part ahead, one calendar scale from the first day shown to the end of the path
+  const tOf = (d) => Date.parse(d + "T12:00:00Z"), tA = pts.length ? tOf(pts[0].date) : 0;
+  const xt = (t) => S + ((t - tA) * (W - 2 * S)) / Math.max(1, ahead.t1 - tA);
+  const x = (i) => (ahead ? xt(tOf(pts[i].date)) : pts.length === 1 ? W / 2 : S + (i * (W - 2 * S)) / (pts.length - 1));
   const y = (v) => bottom - ((v - lo) / (hi - lo)) * (bottom - top);
-  const ys = vals.map(y);
+  const ys = pts.map((p) => y(p.v)); // history only (vals also holds the part ahead, for the scale)
 
   // Vertical fade. DrawContext has no gradients, so stack many thin
   // translucent layers: every layer covers the top, fewer reach the bottom.
@@ -671,7 +675,7 @@ function drawChart(pts, w, h, hex) {
   // Dashed baseline at the period's starting value (Stocks' previous close)
   ctx.setStrokeColor(new Color(hex, 0.6));
   ctx.setLineWidth(1 * S);
-  for (let dx = 0; dx < W; dx += 5 * S) {
+  for (let dx = 0; dx < (ahead ? x(pts.length - 1) : W); dx += 5 * S) {
     const dash = new Path();
     dash.move(new Point(dx, ys[0]));
     dash.addLine(new Point(Math.min(dx + 3 * S, W), ys[0]));
@@ -696,6 +700,27 @@ function drawChart(pts, w, h, hex) {
   const r = 1.25 * S;
   ys.forEach((yy, i) => ctx.fillEllipse(new Rect(x(i) - r, yy - r, 2 * r, 2 * r)));
 
+  if (ahead) {
+    // a dotted "today" line, then the futures path, dashed (DrawContext has no dashes: draw them)
+    const tx = x(pts.length - 1);
+    ctx.setFillColor(new Color("#8E8E93", 0.8));
+    for (let yy = 1 * S; yy < H; yy += 4 * S) ctx.fillEllipse(new Rect(tx - 0.6 * S, yy, 1.2 * S, 1.2 * S));
+    const P = [[tx, ys[ys.length - 1]]].concat(ahead.pts.map((q) => [xt(q.t), y(q.v)]));
+    ctx.setStrokeColor(new Color("#E5E5EA", 0.9));
+    ctx.setLineWidth(2 * S);
+    let on = true, left = 4 * S;
+    for (let k = 1; k < P.length; k++) {
+      let [ax, ay] = P[k - 1];
+      const [bx, by] = P[k];
+      let seg = Math.hypot(bx - ax, by - ay);
+      while (seg > 0.01) {
+        const step = Math.min(left, seg), f = step / seg, nx = ax + (bx - ax) * f, ny = ay + (by - ay) * f;
+        if (on) { const d = new Path(); d.move(new Point(ax, ay)); d.addLine(new Point(nx, ny)); ctx.addPath(d); ctx.strokePath(); }
+        seg -= step; left -= step; ax = nx; ay = ny;
+        if (left <= 0.01) { on = !on; left = (on ? 4 : 3) * S; }
+      }
+    }
+  }
   return ctx.getImage();
 }
 
@@ -797,19 +822,8 @@ function renderWidget(spec) {
   // and iOS lets it take the full content width instead of shrinking it.
   w.addSpacer(5);
 
-  const img = w.addImage(drawChart(spec.pts, 136, spec.nextLine ? 52 : 66, spec.hex));
+  const img = w.addImage(drawChart(spec.pts, 136, 66, spec.hex, spec.ahead));
   img.centerAlignImage();
-  // the futures-implied SOFR after the next Fed meeting, small and gray
-  if (spec.nextLine) {
-    w.addSpacer(2);
-    const nr = w.addStack();
-    nr.addSpacer();
-    const nt = nr.addText(spec.nextLine);
-    nt.font = Font.semiboldSystemFont(11);
-    nt.textColor = new Color(GRAY);
-    nt.lineLimit = 1;
-    nt.minimumScaleFactor = 0.7;
-  }
 
   // Big value, right-aligned (with the clock bottom-left when it lives here)
   const r3 = w.addStack();
@@ -1584,12 +1598,13 @@ window.printPdf = function (jsPDF, fonts) {
     var halves = [{ L: 66, R: W / 2 - 52 }, { L: W / 2 + 62, R: W - 64 }];
     // left: bps over IORB
     var hv = halves[0], cx = (hv.L + hv.R) / 2;
-    titles(top, "Overnight Repo Minus Interest on Reserves", "Daily, bps · quarter-ends dotted", cx);
+    titles(top, "Overnight Repo Minus Interest on Reserves", "Daily, bps · quarter-ends " + (t1 - t0 > 400 * DAY ? "marked on the date axis" : "dotted"), cx);
     var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
     var F3 = tframe(top, hv.L, hv.R, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
     dateTicks(F3, t0, t1, 46);
-    for (var yq = +first.date.slice(0, 4); yq <= +last.date.slice(0, 4); yq++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yq + "-" + md); if (t > t0 && t < t1) { doc.setDrawColor(190, 190, 195); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 2.5], 0); doc.line(F3.X(t), F3.T, F3.X(t), F3.B); doc.setLineDashPattern([], 0); } });
-    font(false, 8, GRY); doc.text("IORB", F3.R - 3, F3.Y(0) + 9, { align: "right" });
+    var longV = t1 - t0 > 400 * DAY;
+    for (var yq = +first.date.slice(0, 4); yq <= +last.date.slice(0, 4); yq++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yq + "-" + md); if (t > t0 && t < t1) { doc.setDrawColor(150, 150, 155); if (longV) { doc.setLineWidth(1); doc.line(F3.X(t), F3.B - 4, F3.X(t), F3.B); } else { doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 2.5], 0); doc.line(F3.X(t), F3.T, F3.X(t), F3.B); doc.setLineDashPattern([], 0); } } });
+    font(true, 7.5, GRY); doc.text("= IORB", F3.L - 6, F3.Y(0) + 10, { align: "right" });
     tline(F3, s99, CORNG, 0.9);
     tline(F3, sSp, CCYAN, 1.8);
     var e3 = [];
@@ -1607,7 +1622,7 @@ window.printPdf = function (jsPDF, fonts) {
     var F4 = tframe(top, hv.L, hv.R, t0, t1, sc4, function (v) { return "$" + (v / 1000).toFixed(2) + "T"; });
     var r4 = sRrp.map(function (q) { return q[1]; }), sr4 = scale([0].concat(r4), 1); sr4.lo = 0;
     var Y4r = function (v) { return F4.B - (v - sr4.lo) / (sr4.hi - sr4.lo) * (F4.B - F4.T); };
-    for (var g4 = 0; g4 <= sr4.hi + sr4.st / 2; g4 += sr4.st) { font(false, 8.5, CTEAL); doc.text("$" + (g4 >= 100 ? Math.round(g4).toLocaleString("en-US") : g4 % 1 ? g4.toFixed(1) : String(g4)) + "B", hv.R + 6, Y4r(g4) + 3); }
+    for (var g4 = 0; g4 <= sr4.hi + sr4.st / 2; g4 += sr4.st) { font(false, 8.5, CTEAL); doc.text(g4 >= 1000 ? "$" + (g4 / 1000).toFixed(g4 % 1000 ? 1 : 0) + "T" : "$" + (g4 % 1 ? g4.toFixed(1) : String(g4)) + "B", hv.R + 6, Y4r(g4) + 3); }
     dateTicks(F4, t0, t1, 46);
     tline(F4, sRes, CPURP, 2);
     tline({ X: F4.X, Y: Y4r }, sRrp, CTEAL, 1.6);
@@ -2297,7 +2312,7 @@ function niceStep(range, target) { var raw = range / (target || 4), p = Math.pow
 //         fmt (axis), minSpan, zero: label, qEnds: true }
 function dchart(id, spec) {
   var svg2 = el("c" + id), w = svg2.clientWidth || 340, h = svg2.clientHeight || 190, dual = spec.lines.some(function (l) { return l.ax === "r"; });
-  var m = { l: dual ? 44 : 4, r: 46, t: 10, b: 22 };
+  var m = { l: dual ? 44 : 4, r: dual ? 52 : 46, t: 10, b: 22 };
   svg2.setAttribute("viewBox", "0 0 " + w + " " + h);
   var T = winT(), a = T[0], b = T[1];
   var X2 = function (t) { return m.l + (t - a) / Math.max(DAY, b - a) * (w - m.l - m.r); };
@@ -2334,9 +2349,14 @@ function dchart(id, spec) {
     var sr = niceStep(SR.hi - SR.lo, 4);
     for (var g2 = 0; g2 <= SR.hi + 1e-9; g2 += sr) s += '<text x="' + (w - m.r + 6) + '" y="' + (YR(g2) + 4).toFixed(1) + '" fill="' + spec.colorR + '" font-size="11">' + spec.fmtR(g2) + "</text>";
   }
-  if (spec.zero) s += '<text x="' + (w - m.r - 3) + '" y="' + (Y2(0) + 12).toFixed(1) + '" fill="#98989F" font-size="10" font-weight="600" text-anchor="end">' + spec.zero + "</text>";
+  // the zero line's name sits in the axis column, beside its 0
+  if (spec.zero) s += '<text x="' + (w - m.r + 6) + '" y="' + (Y2(0) + 15).toFixed(1) + '" fill="#98989F" font-size="9" font-weight="700">= ' + spec.zero + "</text>";
   // quarter-ends, where repo pressure tends to show
-  if (spec.qEnds) for (var yy = +isoOf(a).slice(0, 4); yy <= +isoOf(b).slice(0, 4); yy++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yy + "-" + md); if (t > a && t < b) s += '<line x1="' + X2(t).toFixed(1) + '" x2="' + X2(t).toFixed(1) + '" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="2 3"/>'; });
+  // quarter-ends: full-height dotted lines up to a year of history; beyond that, small marks on the date axis
+  var longView = b - a > 400 * DAY;
+  if (spec.qEnds) for (var yy = +isoOf(a).slice(0, 4); yy <= +isoOf(b).slice(0, 4); yy++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yy + "-" + md); if (t > a && t < b) s += longView
+    ? '<line x1="' + X2(t).toFixed(1) + '" x2="' + X2(t).toFixed(1) + '" y1="' + (h - m.b - 5) + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.45" stroke-width="1.5"/>'
+    : '<line x1="' + X2(t).toFixed(1) + '" x2="' + X2(t).toFixed(1) + '" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.16" stroke-dasharray="2 3"/>'; });
   if (spec.band) {
     var bl2 = XB[spec.band[0]], bu2 = XB[spec.band[1]], top = "", bot = [];
     bl2.k.forEach(function (d) { var t = tOf(d); if (t < a - 8 * DAY || t > b) return; var u = onOrBefore(bu2.o, bu2.k, d); if (!u) return; var xx = Math.max(m.l, X2(t)).toFixed(1); top += (top ? "L" : "M") + xx + "," + Y2(u.v).toFixed(1); bot.push(xx + "," + Y2(bl2.o[d]).toFixed(1)); });
@@ -2383,7 +2403,7 @@ function repoSpec() {
 // two axes: reserves (left, $T, fitted to their own moves) and reverse repo (right, $B, from zero)
 function liqSpec() {
   return { fmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; }, minSpan: 50000, colorL: PURP, colorR: TEALC,
-    fmtR: function (v) { return "$" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v % 1 ? v.toFixed(1) : String(v)) + "B"; }, minSpanR: 1, lines: [
+    fmtR: function (v) { return v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 ? 1 : 0) + "T" : "$" + (v % 1 ? v.toFixed(1) : String(v)) + "B"; }, minSpanR: 1, lines: [
     { k: "res", color: PURP, w: 2, label: "Bank reserves (left)", endFmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; } },
     { k: "rrp", ax: "r", color: TEALC, w: 1.6, label: "Reverse repo (right)", endFmt: fmtB },
   ] };
@@ -2399,14 +2419,14 @@ function renderXCharts() {
   DG.c2 = dchart("2", rangeSpec());
   el("lg2").innerHTML = legendHtml(rangeSpec(), '<span><i style="background:#5E5CE6;opacity:0.5;height:8px"></i>Fed' + String.fromCharCode(8217) + "s target range</span>");
   DG.c3 = dchart("3", repoSpec());
-  el("lg3").innerHTML = legendHtml(repoSpec(), '<span><i style="background:#FFFFFF;opacity:0.3;width:2px;height:10px"></i>quarter-ends</span>');
+  el("lg3").innerHTML = legendHtml(repoSpec(), '<span><i style="background:repeating-linear-gradient(180deg,rgba(255,255,255,0.55) 0 2px,transparent 2px 4px);width:2px;height:12px;border-radius:0"></i>quarter-ends</span>');
   DG.c4 = dchart("4", liqSpec());
   el("lg4").innerHTML = legendHtml(liqSpec());
   xReadouts(null);
   var errs = Object.keys(X.serErr || {}).map(function (k) { return X.serErr[k]; });
   el("n2").innerHTML = (errs.length ? '<span style="color:#FF9F0A">Not updated: ' + xEsc(errs.join("; ")) + ".</span> " : "") +
     "The shaded band is the Fed" + String.fromCharCode(8217) + "s target range for fed funds; IORB (gold, dashed) is what the Fed pays banks on reserves, normally a ceiling of sorts for overnight rates. Overnight SOFR above IORB means cash is scarce enough that lenders can do better in repo than at the Fed.";
-  el("n3").textContent = "SOFR − IORB: how far overnight repo trades over what banks earn at the Fed; the 99th percentile shows the costliest trades of the day, which jump first. Quarter- and year-ends (dotted) are when dealers shrink balance sheets and spikes happen. Reserves (weekly average) and the Fed" + String.fromCharCode(8217) + "s overnight reverse repo facility (daily) are the cash cushions: when reverse repo is near empty, falling reserves feed straight into repo rates. Source: FRED (NY Fed, Federal Reserve Board).";
+  el("n3").textContent = "How to read it. Top: zero is IORB, what banks earn on reserves at the Fed. Blue below zero = cash is plentiful (lenders accept less in repo than the Fed pays); near zero = balanced; living above zero = cash is scarce. Orange is the day" + String.fromCharCode(8217) + "s costliest trades: orange spiking alone at quarter-ends is calendar noise (dealers shrink balance sheets for reporting); blue spiking with it means the whole market is paying up. Bottom: the two piles of spare cash. Reverse repo was true excess and drained first; once it" + String.fromCharCode(8217) + "s near zero, every dollar the Fed drains comes out of bank reserves, and repo rates feel it. Source: FRED (NY Fed, Federal Reserve Board).";
 }
 function xVal(src, d) { var r = onOrBefore(src.o, src.k, d); return r ? r.v : null; }
 function xReadouts(d) {
@@ -3083,12 +3103,27 @@ function extraPayload(ex) {
   };
 }
 // the gray line on the widget face: the futures-implied SOFR after the next meeting
-function faceNext() {
-  const ex = extraRead(), p = ex.path, today = todayCT();
-  if (!p || !p.meetings || Date.now() - p.at > 3 * 864e5) return null;
-  const m = p.meetings.find((x) => x.date >= today);
-  if (!m) return null;
-  return `After ${MONF[+m.date.slice(5, 7) - 1].slice(0, 3)} ${+m.date.slice(8, 10)}: ${m.sofr.toFixed(2)}%`;
+// The sparkline's part ahead: the expected 30-day average through the next two Fed meetings
+// (and three weeks past the second, so its move shows), from the futures path saved the last
+// time the full view was open -- the same arithmetic as the full view. Too old: none.
+function facePath(hist) {
+  const ex = extraRead(), p = ex.path, on = ex.ser && ex.ser.on;
+  if (!p || !p.meetings || !on || !on.length || !hist.length || Date.now() - p.at > 3 * 864e5) return null;
+  const last = hist[hist.length - 1], tOf = (d) => Date.parse(d + "T12:00:00Z"), DAY = 864e5, lastT = tOf(last.date);
+  const meets = p.meetings.filter((m) => m.date >= last.date).slice(0, 2);
+  if (!meets.length) return null;
+  const endT = tOf(meets[meets.length - 1].date) + 21 * DAY;
+  const by = {};
+  on.forEach((q) => { by[q[0]] = q[1]; });
+  const keys = Object.keys(by).sort().filter((d) => d <= last.date);
+  if (!keys.length) return null;
+  const recent = keys.slice(-5), cur = recent.reduce((t, d) => t + by[d], 0) / recent.length;
+  const actual = (t) => { const d = new Date(t).toISOString().slice(0, 10); for (let k = keys.length - 1; k >= 0; k--) if (keys[k] <= d) return by[keys[k]]; return cur; };
+  const rateOn = (t) => { if (t <= lastT) return actual(t); let r = cur; meets.forEach((m) => { if (t > tOf(m.date)) r = m.sofr; }); return r; };
+  const avgAt = (t) => { let sum = 0; for (let k = 0; k < 30; k++) sum += rateOn(t - k * DAY); return sum / 30; };
+  const off = last.v - avgAt(lastT), out = [];
+  for (let t = lastT + DAY; t <= endT; t += DAY) out.push({ t, v: avgAt(t) + off });
+  return { t0: lastT, t1: endT, pts: out };
 }
 
 // ---------- Release schedule (shown at the top of the full screen) ----------

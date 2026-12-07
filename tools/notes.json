@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "The widget's sparkline now runs past today: a dashed line shows where futures put the 30-day average through the next two Fed meetings (the gray text line is gone). Repo charts: right axis fits, the IORB tag sits beside its zero, quarter-ends become small marks on long ranges, and the note explains how to read them."
+  },
+  {
+   "d": "2026-12-06",
    "t": "Main chart: the part ahead now matches the range you pick (3M shows 3 months ahead, 1Y a year) on one calendar scale, and the axis fits what's on screen, so the history isn't squashed. The cushions chart gets two axes, so reserves' moves show."
   },
   {
