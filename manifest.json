@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "2866381a",
+   "hash": "159047a1",
    "notes": [
+    {
+     "d": "2026-12-06",
+     "t": "Repo stress: each chart now has its own How to read key and Now tag, and the PDF gives each its own slide. Spare cash has three states (Cushion left, Refilling, No cushion), Cash crunch needs several hot days instead of one, and one-day month-end spikes read as a Month-end blip."
+    },
     {
      "d": "2026-12-06",
      "t": "Repo stress key rewritten in plain words: two sections (the price of cash; spare cash left), patterns renamed (Cash everywhere, Normal, Quarter-end blip, Cash getting tight, Cash crunch; Cushion left, No cushion), each explained as what you'll see, what's happening and what it means for your lines. \"Now\" reads as two lines: Price and Spare cash."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-06",
      "t": "Repo stress gets a \"How to read\" key written for warehouse lines: six patterns from cash glut to funding squeeze, what each means for cost, capacity and renewal terms, a $ scale on $100M, and a tag saying which pattern today fits. The PDF repo slide gets the same key."
-    },
-    {
-     "d": "2026-12-06",
-     "t": "The widget's sparkline now runs past today: a dashed line shows where futures put the 30-day average through the next two Fed meetings (the gray text line is gone). Repo charts: right axis fits, the IORB tag sits beside its zero, quarter-ends become small marks on long ranges, and the note explains how to read them."
     }
    ]
   },

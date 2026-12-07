@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "Repo stress: each chart now has its own How to read key and Now tag, and the PDF gives each its own slide. Spare cash has three states (Cushion left, Refilling, No cushion), Cash crunch needs several hot days instead of one, and one-day month-end spikes read as a Month-end blip."
+  },
+  {
+   "d": "2026-12-06",
    "t": "Repo stress key rewritten in plain words: two sections (the price of cash; spare cash left), patterns renamed (Cash everywhere, Normal, Quarter-end blip, Cash getting tight, Cash crunch; Cushion left, No cushion), each explained as what you'll see, what's happening and what it means for your lines. \"Now\" reads as two lines: Price and Spare cash."
   },
   {

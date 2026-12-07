@@ -1379,7 +1379,7 @@ window.printPdf = function (jsPDF, fonts) {
   var t0 = tOf(first.date), t1 = tOf(last.date);
   var hasX = !!(X && XB.on && XB.on.k.length);
   var hasRange = hasX && XB.lo.k.length && XB.iorb.k.length, hasRepo = hasX && XB.iorb.k.length && (XB.res.k.length || XB.rrp.k.length);
-  var pages = 1 + (hasRange ? 1 : 0) + (hasRepo ? 1 : 0);
+  var pages = 1 + (hasRange ? 1 : 0) + (hasRepo ? 2 : 0);
 
   function headline(text) {
     var size = 21, lines;
@@ -1578,91 +1578,88 @@ window.printPdf = function (jsPDF, fonts) {
     banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR30DAYAVG) and Board of Governors (target range DFEDTARL/DFEDTARU, interest on reserve balances IORB), via FRED. IORB is what the Fed pays banks on reserves; overnight SOFR above it means repo cash is scarce enough that lending it beats parking it at the Fed.");
   }
 
-  // ---- 3. Repo stress: SOFR over IORB, and the cash cushions ----
-  if (hasRepo) {
-    doc.addPage([W, H], "landscape"); pg++;
-    var io = function (d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; };
-    var sSp = series(XB.on, function (d, v) { var i = io(d); return i == null ? null : (v - i) * 100; });
-    var s99 = series(XB.p99, function (d, v) { var i = io(d); return i == null ? null : (v - i) * 100; });
-    var sRes = series(XB.res, function (d, v) { return v / 1000; }), sRrp = series(XB.rrp);
-    // the last quarter-end in view, and how high SOFR ran over IORB around it
-    var qe = null;
-    for (var yy3 = +last.date.slice(0, 4); yy3 >= +first.date.slice(0, 4) && !qe; yy3--) ["12-31", "09-30", "06-30", "03-31"].forEach(function (md) { var t = tOf(yy3 + "-" + md); if (!qe && t >= t0 && t <= t1 - 2 * DAY) qe = t; });
-    var peak = null;
-    if (qe) sSp.forEach(function (q) { if (Math.abs(q[0] - qe) <= 3 * DAY && (!peak || q[1] > peak[1])) peak = q; });
-    var spNow = sSp.length ? sSp[sSp.length - 1][1] : null, rrpNow = sRrp.length ? sRrp[sRrp.length - 1][1] : null, resNow = sRes.length ? sRes[sRes.length - 1][1] : null;
-    var part1 = peak ? "SOFR Ran " + bpsW(peak[1]) + (peak[1] >= 0 ? " Over" : " Under") + " IORB Around the " + MON[new Date(qe).getUTCMonth()] + " " + new Date(qe).getUTCDate() + " Quarter-End"
-      : spNow != null ? "SOFR Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " IORB" : "Repo Stress";
-    var part2 = rrpNow != null ? "; Reverse Repo Holds " + (rrpNow < 10 ? "Just " : "") + "$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B" + (resNow != null ? ", Reserves $" + (resNow / 1000).toFixed(2) + "T" : "") : "";
-    font(true, 16, INK); // if it won't fit on one line at the smallest size, leave reserves to the chart
-    if (doc.splitTextToSize(part1 + part2, W - 72).length > 1 && part2.indexOf(", Reserves") > 0) part2 = part2.slice(0, part2.indexOf(", Reserves"));
-    top = headline(part1 + part2);
-    // two charts, then a key column: what each pattern means for a warehouse line
-    var KX = W - 222, halves = [{ L: 56, R: 268 }, { L: 336, R: KX - 48 }];
-    // left: bps over IORB
-    var hv = halves[0], cx = (hv.L + hv.R) / 2;
-    titles(top, "Repo Minus Interest on Reserves", "Daily, bps · quarter-ends " + (t1 - t0 > 400 * DAY ? "marked on the axis" : "dotted"), cx);
-    var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
-    var F3 = tframe(top, hv.L, hv.R, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
-    dateTicks(F3, t0, t1, 46);
-    var longV = t1 - t0 > 400 * DAY;
-    for (var yq = +first.date.slice(0, 4); yq <= +last.date.slice(0, 4); yq++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yq + "-" + md); if (t > t0 && t < t1) { doc.setDrawColor(150, 150, 155); if (longV) { doc.setLineWidth(1); doc.line(F3.X(t), F3.B - 4, F3.X(t), F3.B); } else { doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 2.5], 0); doc.line(F3.X(t), F3.T, F3.X(t), F3.B); doc.setLineDashPattern([], 0); } } });
-    font(true, 7.5, GRY); doc.text("= IORB", F3.L - 6, F3.Y(0) + 10, { align: "right" });
-    tline(F3, s99, CORNG, 0.9);
-    tline(F3, sSp, CCYAN, 1.8);
-    var e3 = [];
-    if (s99.length) e3.push({ y: F3.Y(s99[s99.length - 1][1]), t: (s99[s99.length - 1][1] >= 0 ? "+" : "-") + Math.abs(Math.round(s99[s99.length - 1][1])), c: CORNG });
-    if (sSp.length) e3.push({ y: F3.Y(spNow), t: (spNow >= 0 ? "+" : "-") + Math.abs(Math.round(spNow)), c: CCYAN });
-    endLabels(F3, e3, 6);
-    if (peak) { var px3 = F3.X(peak[0]), py3 = F3.Y(peak[1]); doc.setDrawColor(CCYAN[0], CCYAN[1], CCYAN[2]); doc.setLineWidth(1.2); doc.setFillColor(255, 255, 255); doc.circle(px3, py3, 2.8, "FD"); whiteTxt((peak[1] >= 0 ? "+" : "-") + Math.abs(Math.round(peak[1])) + " bps", px3 - 5, py3 - 6, CCYAN, "right"); }
-    legend(F3, [{ t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th pct - IORB", c: CORNG, lw: 0.9 }], cx);
-    // right: reserves and reverse repo
-    hv = halves[1]; cx = (hv.L + hv.R) / 2;
-    titles(top, "The Cash Cushions", "Reserves $T, weekly (left) · reverse repo $B (right)", cx);
-    // two axes: reserves on the left ($T, fitted to their own moves), reverse repo on the right ($B, from zero)
-    var v4 = sRes.map(function (q) { return q[1]; });
-    var sc4 = scale(v4.length ? v4 : [0, 1], 50);
-    var F4 = tframe(top, hv.L, hv.R, t0, t1, sc4, function (v) { return "$" + (v / 1000).toFixed(2) + "T"; });
-    var r4 = sRrp.map(function (q) { return q[1]; }), sr4 = scale([0].concat(r4), 1); sr4.lo = 0;
-    var Y4r = function (v) { return F4.B - (v - sr4.lo) / (sr4.hi - sr4.lo) * (F4.B - F4.T); };
-    for (var g4 = 0; g4 <= sr4.hi + sr4.st / 2; g4 += sr4.st) { font(false, 8.5, CTEAL); doc.text(g4 >= 1000 ? "$" + (g4 / 1000).toFixed(g4 % 1000 ? 1 : 0) + "T" : "$" + (g4 % 1 ? g4.toFixed(1) : String(g4)) + "B", hv.R + 6, Y4r(g4) + 3); }
-    dateTicks(F4, t0, t1, 46);
-    tline(F4, sRes, CPURP, 2);
-    tline({ X: F4.X, Y: Y4r }, sRrp, CTEAL, 1.6);
-    if (resNow != null) { doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), F4.Y(resNow), 2.6, "FD"); whiteTxt("$" + (resNow / 1000).toFixed(2) + "T", F4.X(t1) - 6, F4.Y(resNow) - 6, CPURP, "right"); }
-    if (rrpNow != null) { doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), Y4r(rrpNow), 2.6, "FD"); whiteTxt("$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", F4.X(t1) - 6, Y4r(rrpNow) + (Y4r(rrpNow) > F4.B - 14 ? -6 : 13), CTEAL, "right"); }
-    legend(F4, [{ t: "Reserves (left)", c: CPURP, lw: 2 }, { t: "Reverse repo (right)", c: CTEAL, lw: 1.6 }], cx);
-    // the key: price patterns (top chart) and spare cash (bottom chart); today's are outlined
-    var N0 = repoNow(), ky = top + 24, kx = KX, kw = W - 26 - KX;
-    font(true, 10.5, INK); doc.text("For a Warehouse Line", kx, ky);
-    if (N0) { font(true, 7.6, [150, 110, 0]); doc.text(doc.splitTextToSize("Now: price " + N0.n.toLowerCase() + (N0.cn ? "; spare cash: " + N0.cn.toLowerCase() : ""), kw), kx, ky + 10); }
-    ky += 22;
-    var kItem = function (Pt, on, cush) {
-      var gx = kx + 2, gy = ky, gw = 32, gh = 17;
-      if (on) { doc.setDrawColor(201, 162, 39); doc.setLineWidth(1.1); doc.roundedRect(kx - 3, ky - 3, kw + 6, gh + 6, 3, 3, "S"); }
-      if (cush) {
-        doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setLineWidth(1.5);
-        if (Pt.up) { doc.line(gx, gy + 8, gx + gw * 0.4, gy + 6); doc.line(gx + gw * 0.4, gy + 6, gx + gw, gy + 3); } else { doc.line(gx, gy + 3, gx + gw * 0.4, gy + 6); doc.line(gx + gw * 0.4, gy + 6, gx + gw, gy + 10); }
-        doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]);
-        if (Pt.up) { doc.line(gx, gy + 11, gx + gw, gy + 12); } else { doc.line(gx, gy + 11, gx + gw * 0.4, gy + gh - 1); doc.line(gx + gw * 0.4, gy + gh - 1, gx + gw, gy + gh - 1); }
+  // ---- 3 and 4. Repo stress, one slide per chart, each with its own glyph key ----
+  // the key column: glyphs drawn small, today's pattern outlined, a short line each
+  function keyColumn(topY, title, items, nowK, isCash, foot) {
+    var kx = W - 236, kw = W - 30 - kx, ky = topY + 30;
+    font(true, 11, INK); doc.text(title, kx, ky); ky += 16;
+    items.forEach(function (Pt) {
+      var on = Pt.k === nowK, gx = kx + 2, gy = ky, gw = 40, gh = 22;
+      if (on) { doc.setDrawColor(201, 162, 39); doc.setLineWidth(1.2); doc.roundedRect(kx - 4, ky - 4, kw + 8, gh + 8, 3, 3, "S"); }
+      if (isCash) {
+        var pur = Pt.g === "down" ? [0.2, 0.34, 0.56] : Pt.g === "refill" ? [0.56, 0.42, 0.2] : [0.32, 0.3, 0.33];
+        var tea = Pt.g === "up" ? [0.55, 0.52, 0.58] : [0.94, 0.94, 0.94];
+        doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, gy + gh, gx + gw, gy + gh); doc.setLineDashPattern([], 0);
+        doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setLineWidth(1.6); doc.line(gx, gy + gh * pur[0], gx + gw / 2, gy + gh * pur[1]); doc.line(gx + gw / 2, gy + gh * pur[1], gx + gw, gy + gh * pur[2]);
+        doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setLineWidth(1.4); doc.line(gx, gy + gh * tea[0], gx + gw / 2, gy + gh * tea[1]); doc.line(gx + gw / 2, gy + gh * tea[1], gx + gw, gy + gh * tea[2]);
       } else {
         var Yk = function (v) { return gy + 1 + (42 - v) / 58 * (gh - 2); }, Xk = function (i) { return gx + i * gw / 6; };
         doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, Yk(0), gx + gw, Yk(0));
         if (Pt.q != null) doc.line(Xk(Pt.q), gy, Xk(Pt.q), gy + gh);
         doc.setLineDashPattern([], 0);
         doc.setDrawColor(CORNG[0], CORNG[1], CORNG[2]); doc.setLineWidth(0.9); for (var i5 = 1; i5 < 7; i5++) doc.line(Xk(i5 - 1), Yk(Pt.o[i5 - 1]), Xk(i5), Yk(Pt.o[i5]));
-        doc.setDrawColor(CCYAN[0], CCYAN[1], CCYAN[2]); doc.setLineWidth(1.4); for (var i6 = 1; i6 < 7; i6++) doc.line(Xk(i6 - 1), Yk(Pt.b[i6 - 1]), Xk(i6), Yk(Pt.b[i6]));
+        doc.setDrawColor(CCYAN[0], CCYAN[1], CCYAN[2]); doc.setLineWidth(1.5); for (var i6 = 1; i6 < 7; i6++) doc.line(Xk(i6 - 1), Yk(Pt.b[i6 - 1]), Xk(i6), Yk(Pt.b[i6]));
       }
-      font(true, 8.2, on ? [150, 110, 0] : INK); doc.text(Pt.n, gx + gw + 6, ky + 6);
-      font(false, 7, INK); doc.text(doc.splitTextToSize(Pt.s, kw - gw - 8)[0], gx + gw + 6, ky + 14.5);
-      ky += gh + 8;
-    };
-    font(true, 7.6, GRY); doc.text("TOP CHART: THE PRICE OF CASH", kx, ky); ky += 6;
-    RP.forEach(function (Pt) { kItem(Pt, N0 && Pt.k === N0.k, false); });
-    ky += 2; font(true, 7.6, GRY); doc.text("BOTTOM CHART: SPARE CASH LEFT", kx, ky); ky += 6;
-    RPC.forEach(function (Pt) { kItem(Pt, N0 && Pt.k === N0.ck, true); });
-    font(false, 6.6, GRY); doc.text(doc.splitTextToSize("Blue SOFR, orange 99th pct, dashed IORB. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.", kw), kx, ky + 2);
-    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR 99th percentile SOFR99, overnight reverse repo RRPONTSYD) and Board of Governors (interest on reserve balances IORB; reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Quarter- and year-ends are when dealers shrink balance sheets and repo rates spike; with reverse repo near empty, falling reserves feed straight into repo rates.");
+      font(true, 9, on ? [150, 110, 0] : INK); doc.text(Pt.n + (on ? "  (now)" : ""), gx + gw + 8, ky + 8);
+      font(false, 7.6, INK); doc.text(doc.splitTextToSize(Pt.s, kw - gw - 10).slice(0, 2), gx + gw + 8, ky + 18);
+      ky += gh + (isCash ? 18 : 12);
+    });
+    font(false, 7, GRY); doc.text(doc.splitTextToSize(foot, kw), kx, ky + 2);
+  }
+  if (hasRepo) {
+    var io = function (d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; };
+    var sSp = series(XB.on, function (d, v) { var i = io(d); return i == null ? null : (v - i) * 100; });
+    var s99 = series(XB.p99, function (d, v) { var i = io(d); return i == null ? null : (v - i) * 100; });
+    var sRes = series(XB.res, function (d, v) { return v / 1000; }), sRrp = series(XB.rrp);
+    var spNow = sSp.length ? sSp[sSp.length - 1][1] : null, rrpNow = sRrp.length ? sRrp[sRrp.length - 1][1] : null, resNow = sRes.length ? sRes[sRes.length - 1][1] : null;
+    var PN = priceNow(), CN = cashNow(), CR = W - 290, longV = t1 - t0 > 400 * DAY;
+
+    // 3. The price of cash
+    doc.addPage([W, H], "landscape"); pg++;
+    var hl3 = PN ? "The Price of Cash: " + PN.n + ". " + PN.why.charAt(0).toUpperCase() + PN.why.slice(1) : spNow != null ? "Overnight Cash Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " What the Fed Pays Banks" : "The Price of Cash";
+    font(true, 16, INK);
+    if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "The Price of Cash: " + PN.n;
+    top = headline(hl3);
+    titles(top, "Overnight Repo Minus Interest on Reserves (IORB)", "Daily, bps · zero = IORB · month-ends " + (longV ? "marked on the axis" : "dotted"), (64 + CR) / 2);
+    var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
+    var F3 = tframe(top, 64, CR, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
+    dateTicks(F3, t0, t1, 46);
+    // month-ends: dotted lines on short views, small axis marks on long ones (quarter-ends taller)
+    for (var mt3 = new Date(Date.UTC(new Date(t0).getUTCFullYear(), new Date(t0).getUTCMonth() + 1, 0, 12)); mt3.getTime() < t1; mt3 = new Date(Date.UTC(mt3.getUTCFullYear(), mt3.getUTCMonth() + 2, 0, 12))) {
+      var tq = mt3.getTime(); if (tq <= t0) continue;
+      var isQ = mt3.getUTCMonth() % 3 === 2;
+      if (longV) { if (!isQ) continue; doc.setDrawColor(150, 150, 155); doc.setLineWidth(1); doc.line(F3.X(tq), F3.B - 4, F3.X(tq), F3.B); }
+      else { doc.setDrawColor(isQ ? 170 : 205, isQ ? 170 : 205, isQ ? 175 : 210); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 2.5], 0); doc.line(F3.X(tq), F3.T, F3.X(tq), F3.B); doc.setLineDashPattern([], 0); }
+    }
+    font(true, 7.5, GRY); doc.text("= IORB", F3.L - 6, F3.Y(0) + 10, { align: "right" });
+    tline(F3, s99, CORNG, 0.9);
+    tline(F3, sSp, CCYAN, 1.8);
+    var e3 = [];
+    if (s99.length) e3.push({ y: F3.Y(s99[s99.length - 1][1]), t: (s99[s99.length - 1][1] >= 0 ? "+" : "-") + Math.abs(Math.round(s99[s99.length - 1][1])), c: CORNG });
+    if (spNow != null) e3.push({ y: F3.Y(spNow), t: (spNow >= 0 ? "+" : "-") + Math.abs(Math.round(spNow)), c: CCYAN });
+    endLabels(F3, e3, 6);
+    legend(F3, [{ t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th percentile - IORB (costliest borrowers)", c: CORNG, lw: 0.9 }], (64 + CR) / 2);
+    keyColumn(top, "For a Warehouse Line", RP, PN && PN.k, false, "Dashed = IORB, the Fed's rate on reserves; blue = SOFR; orange = costliest borrowers; dotted = month-end. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; Month-end blip for one-day spikes at month-ends; otherwise by the 20-day average: above +1 tight, -3 to +1 normal, below -3 cash everywhere.");
+
+    // 4. Spare cash left
+    doc.addPage([W, H], "landscape"); pg++;
+    var hl4 = CN ? "Spare Cash: " + CN.n + ". " + CN.why.charAt(0).toUpperCase() + CN.why.slice(1) : "Spare Cash Left";
+    top = headline(hl4);
+    titles(top, "Bank Reserves and the Fed's Reverse Repo Facility", "Reserves $T, weekly (left) · reverse repo $B, daily (right)", (64 + CR) / 2);
+    var v4 = sRes.map(function (q) { return q[1]; });
+    var F4 = tframe(top, 64, CR - 40, t0, t1, scale(v4.length ? v4 : [0, 1], 50), function (v) { return "$" + (v / 1000).toFixed(2) + "T"; });
+    var r4 = sRrp.map(function (q) { return q[1]; }), sr4 = scale([0].concat(r4), 1); sr4.lo = 0;
+    var Y4r = function (v) { return F4.B - (v - sr4.lo) / (sr4.hi - sr4.lo) * (F4.B - F4.T); };
+    for (var g4 = 0; g4 <= sr4.hi + sr4.st / 2; g4 += sr4.st) { font(false, 8.5, CTEAL); doc.text(g4 >= 1000 ? "$" + (g4 / 1000).toFixed(g4 % 1000 ? 1 : 0) + "T" : "$" + (g4 % 1 ? g4.toFixed(1) : String(g4)) + "B", F4.R + 6, Y4r(g4) + 3); }
+    dateTicks(F4, t0, t1, 46);
+    tline(F4, sRes, CPURP, 2);
+    tline({ X: F4.X, Y: Y4r }, sRrp, CTEAL, 1.6);
+    if (resNow != null) { doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), F4.Y(resNow), 2.6, "FD"); whiteTxt("$" + (resNow / 1000).toFixed(2) + "T", F4.X(t1) - 6, F4.Y(resNow) - 6, CPURP, "right"); }
+    if (rrpNow != null) { doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), Y4r(rrpNow), 2.6, "FD"); whiteTxt("$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", F4.X(t1) - 6, Y4r(rrpNow) + (Y4r(rrpNow) > F4.B - 14 ? -6 : 13), CTEAL, "right"); }
+    legend(F4, [{ t: "Bank reserves (left)", c: CPURP, lw: 2 }, { t: "Reverse repo, the spare tank (right)", c: CTEAL, lw: 1.6 }], (64 + CR) / 2);
+    keyColumn(top, "For a Warehouse Line", RPC, CN && CN.k, true, "Purple = bank reserves; teal = the spare tank; dashed = $0. With the tank empty, tax days, Treasury settlements and month-ends pull straight from reserves, the same days your closings crowd.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag: Cushion left if reverse repo holds $50B or more; else Refilling if reserves are higher than 3 months ago; else No cushion.");
   }
   return doc;
 };
@@ -1822,12 +1819,13 @@ const DETAIL_HTML = `<!DOCTYPE html>
 
   <div id="repoBox" style="display:none">
     <div class="h2">Repo stress</div>
-    <div style="margin:6px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="repoHow">How to read</span><span class="nowTag" id="repoNow" style="margin-left:0;line-height:1.35"></span></div>
-    <div class="sub2">Overnight repo vs. what the Fed pays on reserves, bps</div>
+    <div class="sub2">The price of cash: overnight repo vs. what the Fed pays on reserves, bps</div>
+    <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="priceHow">How to read</span><span class="nowTag" id="priceNow" style="margin-left:0"></span></div>
     <div class="ro" id="ro3"></div>
     <div class="cw"><svg class="xc" id="c3"></svg><div class="xt" id="t3"></div></div>
     <div class="legend" id="lg3" style="margin-top:6px"></div>
-    <div class="sub2">The cash cushions: bank reserves and reverse repo, $</div>
+    <div class="sub2">Spare cash left: bank reserves and reverse repo, $</div>
+    <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="cashHow">How to read</span><span class="nowTag" id="cashNow" style="margin-left:0"></span></div>
     <div class="ro" id="ro4"></div>
     <div class="cw"><svg class="xc" id="c4"></svg><div class="xt" id="t4"></div></div>
     <div class="legend" id="lg4" style="margin-top:6px"></div>
@@ -2513,45 +2511,51 @@ var RP = [
     what: "Cash supply matches demand. Lending it out pays about what the Fed pays.",
     you: "Your cost is SOFR + margin and moves only with the Fed" + Q + "s rate.",
     s: "Cost = SOFR + margin; moves with the Fed" },
-  { k: "cal", n: "Quarter-end blip", b: [0, 0, 1, 3, 0, 0, 0], o: [3, 3, 4, 18, 4, 3, 3], q: 3,
-    see: "Orange pops at the dotted quarter-end; blue barely moves; both settle in a day or two.",
-    what: "Banks shrink their balance sheets for the quarter-end snapshot, so the weakest borrowers pay up for a day.",
-    you: "Daily-SOFR lines tick up a few bps for a day; Term SOFR doesn" + Q + "t notice. The real effect: pay-down requests and tight over-limits right as your month-end closings peak.",
-    s: "1–2 days; pay-down pressure at quarter-end" },
+  { k: "cal", n: "Month-end blip", b: [0, 0, 1, 6, 0, 0, 0], o: [3, 3, 4, 18, 4, 3, 3], q: 3,
+    see: "Orange (sometimes blue too) pops at the dotted month-end, then settles in a day or two.",
+    what: "Around each month-end, most at quarter- and year-end, banks shrink their balance sheets and Treasury settlements pull cash out, so overnight rates pop for a day.",
+    you: "Daily-SOFR lines tick up for a day; Term SOFR doesn" + Q + "t notice. The real effect: pay-down requests and tight over-limits right as your month-end closings peak.",
+    s: "A day or two; pay-down pressure at month-end" },
   { k: "scarce", n: "Cash getting tight", b: [4, 5, 5, 6, 5, 6, 6], o: [12, 13, 14, 13, 15, 14, 15],
     see: "Blue stays a few bps above the dashed IORB line for weeks; orange higher still.",
     what: "Reserves are thinning: a bank earns more lending cash out overnight than parking it at the Fed.",
     you: "Your line now competes with repo for the bank" + Q + "s cash. Expect firmer margins, non-use fees and haircuts at renewal, and less room for pipeline surges.",
     s: "Your line competes with repo; firmer renewals" },
-  { k: "squeeze", n: "Cash crunch", w: "Sep 2019 (SOFR hit 5.25% vs about 2.2%), fall 2025", b: [3, 4, 12, 22, 15, 8, 5], o: [10, 12, 25, 40, 28, 16, 12],
-    see: "Blue and orange spike together, far above the dashed line, for days.",
-    what: "On the same morning everyone who borrows overnight needs to roll, and there aren" + Q + "t enough lenders, so they pay whatever it takes. Usually a tax date or Treasury settlement on top of thin reserves.",
-    you: "Daily-SOFR lines reset into the spike (Term SOFR mostly doesn" + Q + "t). Banks hoard cash and balance sheet just when you need it; MBS repo haircuts and margin calls tighten. The Fed usually steps in within days.",
-    s: "Everyone short cash at once; Fed steps in" },
+  { k: "squeeze", n: "Cash crunch", w: "Sep 2019 (SOFR hit 5.25% vs about 2.2%), fall 2025", b: [3, 12, 18, 22, 15, 12, 5], o: [10, 25, 30, 40, 28, 22, 12],
+    see: "Blue and orange both high above the dashed line, several days in a row.",
+    what: "Too many borrowers, too few lenders on the same days, so overnight rates jump.",
+    you: "Daily-SOFR lines cost more for those days; banks get stingy with room.",
+    s: "Overnight rates spike for days; banks pull back" },
 ];
 var RPC = [
-  { k: "cush", n: "Cushion left", up: true,
-    see: "Teal (reverse repo) well above zero, or purple (reserves) climbing.",
-    what: "There" + Q + "s spare cash in the system to absorb a tax day or quarter-end.",
+  { k: "cush", n: "Cushion left", g: "up",
+    see: "Teal (reverse repo) well above zero.",
+    what: "There" + Q + "s still spare cash parked at the Fed to absorb a tax day or month-end.",
     you: "Squeezes get absorbed before they reach repo rates or your bank" + Q + "s appetite.",
-    s: "Shocks get absorbed" },
-  { k: "buffer", n: "No cushion",
+    s: "Spare cash still parked; shocks get absorbed" },
+  { k: "refill", n: "Refilling", g: "refill",
+    see: "Teal flat at zero, purple climbing.",
+    what: "The spare tank is empty, but the Fed is adding cash back (it buys Treasury bills to do that), so reserves are rising.",
+    you: "Pressure should ease over time, but with no spare tank, month-ends and tax days can still spike. Better than No cushion, not as safe as Cushion left.",
+    s: "Tank empty, but the Fed is adding cash back" },
+  { k: "buffer", n: "No cushion", g: "down",
     see: "Teal flat at zero and purple sliding.",
-    what: "The spare tank (reverse repo, $2.4T at its peak) is empty, so every dollar drained comes out of bank reserves.",
-    you: "Calm prices can turn fast. Watch tax days, Treasury settlements and quarter-ends, the dates your month-end closings already crowd.",
-    s: "Next shock lands on repo and renewals" },
+    what: "The spare tank (reverse repo, $2.4T at its peak) is empty, and reserves are still draining.",
+    you: "Calm prices can turn fast. Watch tax days, Treasury settlements and month-ends, the dates your closings already crowd.",
+    s: "Tank empty and draining; next shock hits repo" },
 ];
 var RP_DOLLARS = "On $100M held: a 10 bp SOFR spike for 5 days costs about $1,400; a 25 bp margin bump at renewal costs about $250,000 a year. The spikes rarely hurt directly; they" + Q + "re the warning light for how much balance sheet your banks will give you, and at what price.";
-var RP_WHY = "Why it bunches up: the cash banks lend is one shared pool (reserves), and the things that drain it land on fixed dates for everyone at once: corporate tax days (Apr, Jun, Sep, Dec 15), Treasury settlements (mid- and month-end), and the quarter- and year-end balance-sheet snapshots. Mortgage closings bunch at month-end too, so you need the most balance sheet on the days banks least want to give it.";
+var RP_WHY = "Why it bunches up: the cash banks lend is one shared pool (reserves), and the things that drain it land on fixed dates for everyone at once: corporate tax days (Apr, Jun, Sep, Dec 15), Treasury settlements (mid- and month-end), and the month-, quarter- and year-end balance-sheet snapshots. Mortgage closings bunch at month-end too, so you need the most balance sheet on the days banks least want to give it.";
 function rpGlyph(P, w, h, labels) {
   var s = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '">';
-  if (P.cush) {
-    var dn = !P.up;
-    s += '<path d="M2,' + (h * (dn ? 0.18 : 0.42)) + " L" + (w * 0.4) + "," + (h * (dn ? 0.32 : 0.34)) + " L" + (w - 2) + "," + (h * (dn ? 0.55 : 0.2)) + '" fill="none" stroke="' + PURP + '" stroke-width="2.2"/>';
-    s += dn ? '<path d="M2,' + (h * 0.62) + " L" + (w * 0.4) + "," + (h - 5) + " L" + (w - 2) + "," + (h - 5) + '" fill="none" stroke="' + TEALC + '" stroke-width="2"/>'
-            : '<path d="M2,' + (h * 0.62) + " L" + (w * 0.5) + "," + (h * 0.58) + " L" + (w - 2) + "," + (h * 0.66) + '" fill="none" stroke="' + TEALC + '" stroke-width="2"/>';
-    s += '<line x1="0" x2="' + w + '" y1="' + (h - 3) + '" y2="' + (h - 3) + '" stroke="#8E8E93" stroke-dasharray="2 2"/>';
-    if (labels) s += '<text x="' + (w - 2) + '" y="' + (h - 6) + '" fill="#8E8E93" font-size="8" text-anchor="end">$0</text>';
+  if (P.g) {
+    var pur = P.g === "down" ? [0.2, 0.34, 0.56] : P.g === "refill" ? [0.56, 0.42, 0.2] : [0.32, 0.3, 0.33];
+    var tea = P.g === "up" ? [0.55, 0.52, 0.58] : [h - 5, h - 5, h - 5];
+    var py = function (f) { return f < 1 ? h * f : f; };
+    s += '<path d="M2,' + py(pur[0]) + " L" + (w * 0.5) + "," + py(pur[1]) + " L" + (w - 2) + "," + py(pur[2]) + '" fill="none" stroke="' + PURP + '" stroke-width="2.2"/>';
+    s += '<path d="M2,' + py(tea[0]) + " L" + (w * 0.5) + "," + py(tea[1]) + " L" + (w - 2) + "," + py(tea[2]) + '" fill="none" stroke="' + TEALC + '" stroke-width="2"/>';
+    s += '<line x1="0" x2="' + w + '" y1="' + (h - 2) + '" y2="' + (h - 2) + '" stroke="#8E8E93" stroke-dasharray="2 2"/>';
+    if (labels) s += '<text x="1" y="' + (h - 6) + '" fill="#8E8E93" font-size="8">$0</text>';
     return s + "</svg>";
   }
   var Yg = function (v) { return 3 + (42 - v) / 58 * (h - 6); }, Xg = function (i) { return 3 + i * (w - 6) / 6; };
@@ -2561,42 +2565,51 @@ function rpGlyph(P, w, h, labels) {
   s += line(P.o, ORNG, 1.4) + line(P.b, CYAN, 2.2);
   if (labels) {
     s += '<text x="' + (w - 1) + '" y="' + (Yg(0) + (P.b[6] < -5 ? -3 : 9)).toFixed(1) + '" fill="#8E8E93" font-size="8" text-anchor="end">IORB</text>';
-    if (P.q != null) s += '<text x="' + (Xg(P.q) + 2) + '" y="8" fill="#AEAEB2" font-size="8">Q-end</text>';
+    if (P.q != null) s += '<text x="' + (Xg(P.q) + 2) + '" y="8" fill="#AEAEB2" font-size="8">M-end</text>';
   }
   return s + "</svg>";
 }
-// which patterns the latest data fits: one for price, one for spare cash (rules shown in the sheet)
-function repoNow() {
+// business days from d to the nearest month-end (the last calendar day of a month)
+function bizToMonthEnd(d) {
+  var t = tOf(d), dt = new Date(t), best = 99;
+  [0, -1, 1].forEach(function (k) {
+    var me = Date.UTC(dt.getUTCFullYear(), dt.getUTCMonth() + 1 + k, 0, 12), lo = Math.min(me, t), hi = Math.max(me, t), n = 0;
+    for (var x = lo + DAY; x <= hi; x += DAY) { var wd = new Date(x).getUTCDay(); if (wd % 6) n++; }
+    if (n < best) best = n;
+  });
+  return best;
+}
+// the price of cash today (top chart; rules shown in its sheet)
+function priceNow() {
   if (!XB.on || !XB.iorb || !XB.on.k.length || !XB.iorb.k.length) return null;
   var ks = XB.on.k.slice(-20), sp = [], d99 = {};
   ks.forEach(function (d) { var i = iorbOn(d); if (i != null) sp.push({ d: d, v: (XB.on.o[d] - i) * 100 }); var p = XB.p99 && XB.p99.o[d]; if (p != null && i != null) d99[d] = (p - i) * 100; });
   if (sp.length < 5) return null;
-  var last = sp[sp.length - 1].d, avg = sp.reduce(function (t, q) { return t + q.v; }, 0) / sp.length, r = null, why = "", wk = Math.round(sp.length / 5);
-  var hot = null; sp.slice(-10).forEach(function (q) { if (q.v >= 10 && (!hot || q.v > hot.v)) hot = q; });
-  var qGap = 99, qDate = null, y0 = +last.slice(0, 4);
-  [y0 - 1, y0].forEach(function (yy) { ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) {
-    var q = yy + "-" + md, a = tOf(q), b = tOf(last), lo = Math.min(a, b), hi = Math.max(a, b), n = 0;
-    for (var t = lo + DAY; t <= hi; t += DAY) { var wd = new Date(t).getUTCDay(); if (wd % 6) n++; }
-    if (n < qGap) { qGap = n; qDate = q; }
-  }); });
-  var o3 = null; sp.slice(-3).forEach(function (q) { var v = d99[q.d]; if (v != null && (o3 == null || v > o3)) o3 = v; });
+  var last = sp[sp.length - 1].d, avg = sp.reduce(function (t, q) { return t + q.v; }, 0) / sp.length, wk = Math.round(sp.length / 5), l10 = sp.slice(-10);
   var bp = function (v) { return Math.abs(Math.round(v)) + " bps"; };
-  if (hot) { r = "squeeze"; why = "overnight cash hit " + bp(hot.v) + " over what the Fed pays banks on " + mShort(hot.d); }
-  else if (qGap <= 3 && o3 != null && o3 >= 15) { r = "cal"; why = "the costliest borrowers paid " + bp(o3) + " over the Fed" + Q + "s rate around the " + mShort(qDate) + " quarter-end"; }
+  var hot = l10.filter(function (q) { return q.v >= 10; });
+  var offCal = l10.filter(function (q) { return q.v >= 15 && bizToMonthEnd(q.d) > 2; });
+  var top = function (arr) { var b = null; arr.forEach(function (q) { if (!b || q.v > b.v) b = q; }); return b; };
+  var blip = null;
+  l10.forEach(function (q) { if (bizToMonthEnd(q.d) <= 2) { var o = d99[q.d]; var sz = Math.max(q.v >= 10 ? q.v : -99, o != null && o >= 15 ? o : -99); if (sz > -99 && (!blip || sz > blip.v)) blip = { d: q.d, v: sz, o: q.v < 10 }; } });
+  var r, why;
+  if (hot.length >= 3 || offCal.length) { var h = top(offCal.length ? offCal : hot); r = "squeeze"; why = "overnight cash ran " + bp(h.v) + " over what the Fed pays banks, " + (hot.length >= 3 ? hot.length + " of the last 10 days" : "on " + mShort(h.d) + ", away from any month-end"); }
+  else if (blip) { r = "cal"; why = (blip.o ? "the costliest borrowers paid " : "overnight cash hit ") + bp(blip.v) + " over the Fed" + Q + "s rate around the " + mShort(blip.d) + " month-end, then settled"; }
   else if (avg > 1) { r = "scarce"; why = "overnight cash cost " + bp(avg) + " more than the Fed pays banks, on average over the last " + wk + " weeks"; }
   else if (avg >= -3) { r = "bal"; why = "overnight cash cost about what the Fed pays banks (" + bpsS(avg) + " on average over the last " + wk + " weeks)"; }
   else { r = "glut"; why = "overnight cash cost " + bp(avg) + " less than the Fed pays banks, on average over the last " + wk + " weeks"; }
-  var c = null;
-  if (XB.rrp && XB.rrp.k.length && XB.res && XB.res.k.length) {
-    var rrp = XB.rrp.o[XB.rrp.k[XB.rrp.k.length - 1]], peak = Math.max.apply(null, XB.rrp.k.map(function (d) { return XB.rrp.o[d]; }));
-    var rl = XB.res.k[XB.res.k.length - 1], rNow = XB.res.o[rl], rThen = onOrBefore(XB.res.o, XB.res.k, isoOf(tOf(rl) - 91 * DAY));
-    var chg = rThen ? Math.round((rNow - rThen.v) / 1000) : null;
-    var resTxt = "reserves $" + (rNow / 1e6).toFixed(2) + "T" + (chg == null ? "" : ", " + (chg < 0 ? "down $" + Math.abs(chg) : "up $" + chg) + "B in 3 months");
-    var none = rrp < 50 && rThen && rNow < rThen.v;
-    c = { k: none ? "buffer" : "cush", why: "reverse repo " + (rrp < 50 ? "is down to " : "holds ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") + "; " + resTxt };
-  }
-  var P = RP.filter(function (x) { return x.k === r; })[0], C = c ? RPC.filter(function (x) { return x.k === c.k; })[0] : null;
-  return { k: r, n: P.n, why: why, ck: c && c.k, cn: C && C.n, cwhy: c && c.why, day: last };
+  var P = RP.filter(function (x) { return x.k === r; })[0];
+  return { k: r, n: P.n, why: why, day: last };
+}
+// spare cash left today (bottom chart)
+function cashNow() {
+  if (!XB.rrp || !XB.rrp.k.length || !XB.res || !XB.res.k.length) return null;
+  var rl0 = XB.rrp.k[XB.rrp.k.length - 1], rrp = XB.rrp.o[rl0], peak = Math.max.apply(null, XB.rrp.k.map(function (d) { return XB.rrp.o[d]; }));
+  var rl = XB.res.k[XB.res.k.length - 1], rNow = XB.res.o[rl], rThen = onOrBefore(XB.res.o, XB.res.k, isoOf(tOf(rl) - 91 * DAY));
+  var chg = rThen ? Math.round((rNow - rThen.v) / 1000) : null;
+  var k = rrp >= 50 ? "cush" : rThen && rNow > rThen.v ? "refill" : "buffer";
+  var P = RPC.filter(function (x) { return x.k === k; })[0];
+  return { k: k, n: P.n, day: rl0, why: "reverse repo " + (rrp < 50 ? "is down to " : "holds ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") + "; reserves $" + (rNow / 1e6).toFixed(2) + "T" + (chg == null ? "" : ", " + (chg < 0 ? "down $" + Math.abs(chg) : "up $" + chg) + "B in 3 months") };
 }
 function rpItem(P, on) {
   return '<div class="it' + (on ? " now" : "") + '"><div class="gl">' + rpGlyph(P, 76, 48, true) + "</div><div><b>" + xEsc(P.n) + (on ? ' <span style="display:inline;color:#FFD60A;font-size:12px">· now</span>' : "") + "</b>" +
@@ -2605,26 +2618,33 @@ function rpItem(P, on) {
     '<span><i style="color:#98989F;font-style:normal;font-weight:600">What' + Q + "s happening: </i>" + xEsc(P.what) + "</span>" +
     '<span><i style="color:#FFD60A;font-style:normal;font-weight:600">Your lines: </i>' + xEsc(P.you) + "</span></div></div>";
 }
-function openRepoHow() {
-  var N0 = repoNow();
-  el("howSheet").innerHTML = '<h3>How to read repo stress</h3>' +
-    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + ")</b><br><b>Price: " + xEsc(N0.n) + "</b>: " + xEsc(N0.why) + "." + (N0.cn ? "<br><b>Spare cash: " + xEsc(N0.cn) + "</b>: " + xEsc(N0.cwhy) + "." : "") + "</div>" : "") +
-    '<div class="sub2"><b style="color:#FFFFFF">How to read any glyph.</b> Each is a cartoon of a few weeks of the chart. The dashed line is <b style="color:#FFFFFF">IORB</b>, what the Fed pays banks on cash parked there: the bank' + Q + 's do-nothing rate. <b style="color:' + CYAN + '">Blue</b> is overnight SOFR, what borrowing cash overnight costs, and the base your warehouse lines float over. <b style="color:' + ORNG + '">Orange</b> is what the day' + Q + 's costliest borrowers paid; it moves first. The dotted line is a quarter-end. What matters is where blue sits against the dashed line: under it, cash is easy; on it, normal; above it, scarce.</div>' +
-    '<div class="h2" style="font-size:16px;margin-top:16px">Top chart: the price of cash</div>' +
+function openSheet(html) { el("howSheet").innerHTML = html + '<div class="done" id="howDone">Done</div>'; el("howWrap").className = "howWrap on"; }
+function openPriceHow() {
+  var N0 = priceNow();
+  openSheet('<h3>The price of cash</h3>' +
+    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why) + ".</div>" : "") +
+    '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> Each is a cartoon of a few weeks of the chart. The dashed line is <b style="color:#FFFFFF">IORB</b>, what the Fed pays banks on cash parked there: the bank' + Q + 's do-nothing rate. <b style="color:' + CYAN + '">Blue</b> is overnight SOFR, what borrowing cash overnight costs, and the base your warehouse lines float over. <b style="color:' + ORNG + '">Orange</b> is what the day' + Q + 's costliest borrowers paid; it moves first. The dotted line is a month-end. What matters is where blue sits against the dashed line: under it, cash is easy; on it, normal; above it, scarce.</div>' +
     RP.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
-    '<div class="h2" style="font-size:16px;margin-top:18px">Bottom chart: spare cash left</div>' +
-    '<div class="sub2"><b style="color:' + PURP + '">Purple</b> is bank reserves; <b style="color:' + TEALC + '">teal</b> is the Fed' + Q + 's reverse repo facility, where money funds parked cash they had no other use for. Together they' + Q + 're the shock absorber.</div>' +
-    RPC.map(function (P) { var g = Object.assign({ cush: true }, P); return rpItem(g, N0 && P.k === N0.ck); }).join("") +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
     '<div class="sub2"><b>$ scale.</b> ' + xEsc(RP_DOLLARS) + "</div>" +
-    '<div class="sub2">How today is tagged, on the last 20 business days of SOFR vs IORB: Cash crunch if it hit +10 bps in the last 10; else Quarter-end blip within 3 business days of a quarter-end with the 99th percentile at +15 or more; else Cash getting tight if it averaged above +1, Normal from −3 to +1, Cash everywhere below −3. No cushion when reverse repo is under $50B and reserves are lower than 3 months ago. Glyphs are schematic, not data.</div><div class="done" id="howDone">Done</div>';
-  el("howWrap").className = "howWrap on";
+    '<div class="sub2">How today is tagged (SOFR minus IORB, last 20 business days): Cash crunch if it was +10 bps or more on 3+ of the last 10 days, or +15 or more on a day not within 2 business days of a month-end; else Month-end blip if it hit +10 (or the 99th percentile +15) within 2 business days of a month-end in the last 10 days; else Cash getting tight if it averaged above +1, Normal from −3 to +1, Cash everywhere below −3. Glyphs are schematic, not data.</div>');
 }
-el("repoHow").addEventListener("click", openRepoHow);
+function openCashHow() {
+  var N0 = cashNow();
+  openSheet('<h3>Spare cash left</h3>' +
+    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why) + ".</div>" : "") +
+    '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> <b style="color:' + PURP + '">Purple</b> is bank reserves, the cash banks keep at the Fed and lend from. <b style="color:' + TEALC + '">Teal</b> is the Fed' + Q + 's reverse repo facility: a spare tank where money funds parked cash they had no other use for. The dashed line is $0. While the spare tank holds money, it absorbs the days when cash gets pulled out of the system; once it' + Q + 's empty, those days hit reserves, and repo rates, directly.</div>' +
+    RPC.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
+    '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
+    '<div class="sub2">How today is tagged: Cushion left if reverse repo holds $50B or more; else Refilling if reserves are higher than 3 months ago; else No cushion. Glyphs are schematic, not data.</div>');
+}
+el("priceHow").addEventListener("click", openPriceHow);
+el("cashHow").addEventListener("click", openCashHow);
 el("howWrap").addEventListener("click", function (ev) { if (ev.target.id === "howWrap" || ev.target.id === "howDone") el("howWrap").className = "howWrap"; });
 function renderRepoNow() {
-  var N0 = repoNow();
-  el("repoNow").innerHTML = N0 ? "Price: " + xEsc(N0.n) + (N0.cn ? '<br><span style="margin-left:0">Spare cash: ' + xEsc(N0.cn) + "</span>" : "") : "";
+  var P0 = priceNow(), C0 = cashNow();
+  el("priceNow").textContent = P0 ? "Now: " + P0.n : "";
+  el("cashNow").textContent = C0 ? "Now: " + C0.n : "";
 }
 function renderAllX() { renderCalls(); renderXCharts(); renderRepoNow(); }
 window.setExtras = function (x, sched) {
