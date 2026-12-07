@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "The spare-cash key now covers the whole 5-year story with six patterns (Tank filling, Cushion left, Tank absorbing the drain, Both draining, No cushion, Refilling), each with when it was seen, and the Now tag picks among them."
+  },
+  {
+   "d": "2026-12-06",
    "t": "Spare cash reads correctly: Refilling now needs reserves' 4-week average up $50B or more from 3 months earlier (weekly swings are bigger than that), so choppy, flat reserves with an empty tank show as No cushion. Also fixes the repo charts going blank on short ranges with no weekly reserves reading."
   },
   {

@@ -1587,11 +1587,9 @@ window.printPdf = function (jsPDF, fonts) {
       var on = Pt.k === nowK, gx = kx + 2, gy = ky, gw = 40, gh = 22;
       if (on) { doc.setDrawColor(201, 162, 39); doc.setLineWidth(1.2); doc.roundedRect(kx - 4, ky - 4, kw + 8, gh + 8, 3, 3, "S"); }
       if (isCash) {
-        var pur = Pt.g === "down" ? [0.2, 0.34, 0.56] : Pt.g === "refill" ? [0.56, 0.42, 0.2] : [0.32, 0.3, 0.33];
-        var tea = Pt.g === "up" ? [0.55, 0.52, 0.58] : [0.94, 0.94, 0.94];
         doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, gy + gh, gx + gw, gy + gh); doc.setLineDashPattern([], 0);
-        doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setLineWidth(1.6); doc.line(gx, gy + gh * pur[0], gx + gw / 2, gy + gh * pur[1]); doc.line(gx + gw / 2, gy + gh * pur[1], gx + gw, gy + gh * pur[2]);
-        doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setLineWidth(1.4); doc.line(gx, gy + gh * tea[0], gx + gw / 2, gy + gh * tea[1]); doc.line(gx + gw / 2, gy + gh * tea[1], gx + gw, gy + gh * tea[2]);
+        var gpl = function (arr, c, lw) { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(lw); for (var j = 1; j < 7; j++) doc.line(gx + (j - 1) * gw / 6, gy + arr[j - 1] * gh, gx + j * gw / 6, gy + arr[j] * gh); };
+        gpl(Pt.tea, CTEAL, 1.4); gpl(Pt.pur, CPURP, 1.6);
       } else {
         var Yk = function (v) { return gy + 1 + (42 - v) / 58 * (gh - 2); }, Xk = function (i) { return gx + i * gw / 6; };
         doc.setDrawColor(CGOLD[0], CGOLD[1], CGOLD[2]); doc.setLineWidth(1); doc.setLineDashPattern([2.5, 1.5], 0); doc.line(gx, Yk(0), gx + gw, Yk(0));
@@ -1604,7 +1602,7 @@ window.printPdf = function (jsPDF, fonts) {
       }
       font(true, 9, on ? [150, 110, 0] : INK); doc.text(Pt.n + (on ? "  (now)" : ""), gx + gw + 8, ky + 8);
       font(false, 7.6, INK); doc.text(doc.splitTextToSize(Pt.s, kw - gw - 10).slice(0, 2), gx + gw + 8, ky + 18);
-      ky += gh + (isCash ? 18 : 12);
+      ky += gh + 12;
     });
     font(false, 7, GRY); doc.text(doc.splitTextToSize(foot, kw), kx, ky + 2);
   }
@@ -1662,7 +1660,7 @@ window.printPdf = function (jsPDF, fonts) {
     if (rrpNow != null) { doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), Y4r(rrpNow), 2.6, "FD"); whiteTxt("$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", F4.X(t1) - 6, Y4r(rrpNow) + (Y4r(rrpNow) > F4.B - 14 ? -6 : 13), CTEAL, "right"); }
     legend(F4, [{ t: "Bank reserves (left)", c: CPURP, lw: 2 }, { t: "Reverse repo, the spare tank (right)", c: CTEAL, lw: 1.6 }], (64 + CR) / 2);
     keyColumn(top, "For a Warehouse Line", RPC, CN && CN.k, true, "Purple = bank reserves; teal = the spare tank; dashed = $0. With the tank empty, tax days, Treasury settlements and month-ends pull straight from reserves, the same days your closings crowd.");
-    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag: Cushion left if reverse repo holds $50B or more; else Refilling if reserves’ 4-week average is up $50B+ from 3 months earlier (weekly swings are bigger than that); else No cushion.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag on 4-week averages vs 3 months earlier ($50B = a real move): reverse repo under $50B: Refilling if reserves are up, else No cushion; otherwise Tank filling if reverse repo is up, Both draining or Tank absorbing if it's down (by whether reserves fell too), else Cushion left.");
   }
   return doc;
 };
@@ -2533,34 +2531,55 @@ var RP = [
     you: "Daily-SOFR lines cost more for those days; banks get stingy with room.",
     s: "Overnight rates spike for days; banks pull back" },
 ];
+// spare cash: how reserves (purple) and the spare tank (teal, reverse repo) move together.
+// Glyph shapes: 7 points each, 0 = top of the glyph, 1 = bottom ($0 for teal at 0.94)
+var Z = 0.94;
 var RPC = [
-  { k: "cush", n: "Cushion left", g: "up",
-    see: "Teal (reverse repo) well above zero.",
-    what: "There" + Q + "s still spare cash parked at the Fed to absorb a tax day or month-end.",
-    you: "Squeezes get absorbed before they reach repo rates or your bank" + Q + "s appetite.",
-    s: "Spare cash still parked; shocks get absorbed" },
-  { k: "refill", n: "Refilling", g: "refill",
-    see: "Teal flat at zero, purple climbing beyond its usual weekly swings.",
-    what: "The spare tank is empty, but the Fed is adding cash back (it buys Treasury bills to do that), so reserves are rising.",
-    you: "Pressure should ease over time, but with no spare tank, month-ends and tax days can still spike. Better than No cushion, not as safe as Cushion left.",
-    s: "Tank empty, but the Fed is adding cash back" },
-  { k: "buffer", n: "No cushion", g: "down",
-    see: "Teal flat at zero; purple flat-and-choppy or sliding.",
-    what: "The spare tank (reverse repo, over $2T at its peak) is empty, and reserves aren" + Q + "t growing.",
+  { k: "fill", n: "Tank filling", w: "2021–22",
+    pur: [0.15, 0.22, 0.3, 0.38, 0.45, 0.5, 0.55], tea: [0.85, 0.75, 0.62, 0.5, 0.4, 0.33, 0.3],
+    see: "Teal climbing while purple falls.",
+    what: "So much cash that money funds park it at the Fed instead of in banks; reserves drain into the spare tank.",
+    you: "Cash everywhere: banks chase balances and offer the softest terms and the most room.",
+    s: "Cash everywhere; banks chase balances" },
+  { k: "cush", n: "Cushion left",
+    pur: [0.3, 0.32, 0.29, 0.31, 0.3, 0.32, 0.3], tea: [0.5, 0.52, 0.5, 0.51, 0.49, 0.5, 0.5],
+    see: "Teal well above zero and steady.",
+    what: "A full spare tank sits ready to absorb a tax day or month-end.",
+    you: "Shocks get absorbed before they reach repo rates or your bank" + Q + "s appetite.",
+    s: "Spare cash parked; shocks get absorbed" },
+  { k: "absorb", n: "Tank absorbing the drain", w: "2023–24",
+    pur: [0.5, 0.45, 0.48, 0.4, 0.42, 0.38, 0.4], tea: [0.2, 0.3, 0.42, 0.55, 0.65, 0.75, 0.82],
+    see: "Teal falling while purple holds or rises.",
+    what: "The Fed is shrinking its balance sheet (QT), and the cash is coming out of the spare tank, not out of banks.",
+    you: "No pressure yet: the tank is doing its job. Watch how fast teal is falling.",
+    s: "The Fed drains the tank, not banks; no pressure" },
+  { k: "both", n: "Both draining", w: "2025",
+    pur: [0.2, 0.26, 0.3, 0.36, 0.4, 0.46, 0.5], tea: [0.6, 0.7, 0.78, 0.85, 0.9, Z, Z],
+    see: "Teal sliding to zero and purple sliding too.",
+    what: "The spare tank is nearly gone, so the Fed" + Q + "s drain starts pulling from bank reserves.",
+    you: "Early warning: renewal pricing and month-end pay-down pressure start to firm.",
+    s: "Tank nearly gone; reserves start to fall" },
+  { k: "buffer", n: "No cushion", w: "late 2025 on",
+    pur: [0.45, 0.38, 0.5, 0.4, 0.52, 0.44, 0.55], tea: [Z, Z, Z, Z, Z, Z, Z],
+    see: "Teal flat at zero; purple choppy sideways or sliding.",
+    what: "The spare tank is empty and reserves aren" + Q + "t growing, so any cash pulled out of the system comes straight out of reserves.",
     you: "Calm prices can turn fast. Watch tax days, Treasury settlements and month-ends, the dates your closings already crowd.",
     s: "Tank empty, reserves not growing" },
+  { k: "refill", n: "Refilling",
+    pur: [0.62, 0.55, 0.58, 0.45, 0.48, 0.35, 0.3], tea: [Z, Z, Z, Z, Z, Z, Z],
+    see: "Teal flat at zero; purple choppy but clearly climbing.",
+    what: "The spare tank is empty, but the Fed is adding cash back (it buys Treasury bills to do that), so reserves are rising.",
+    you: "Pressure should ease over time, but with no spare tank, month-ends and tax days can still spike.",
+    s: "Tank empty, but the Fed is adding cash back" },
 ];
 var RP_DOLLARS = "On $100M held: a 10 bp SOFR spike for 5 days costs about $1,400; a 25 bp margin bump at renewal costs about $250,000 a year. The spikes rarely hurt directly; they" + Q + "re the warning light for how much balance sheet your banks will give you, and at what price.";
 var RP_WHY = "Why it bunches up: the cash banks lend is one shared pool (reserves), and the things that drain it land on fixed dates for everyone at once: corporate tax days (Apr, Jun, Sep, Dec 15), Treasury settlements (mid- and month-end), and the month-, quarter- and year-end balance-sheet snapshots. Mortgage closings bunch at month-end too, so you need the most balance sheet on the days banks least want to give it.";
 function rpGlyph(P, w, h, labels) {
   var s = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '">';
-  if (P.g) {
-    var pur = P.g === "down" ? [0.2, 0.34, 0.56] : P.g === "refill" ? [0.56, 0.42, 0.2] : [0.32, 0.3, 0.33];
-    var tea = P.g === "up" ? [0.55, 0.52, 0.58] : [h - 5, h - 5, h - 5];
-    var py = function (f) { return f < 1 ? h * f : f; };
-    s += '<path d="M2,' + py(pur[0]) + " L" + (w * 0.5) + "," + py(pur[1]) + " L" + (w - 2) + "," + py(pur[2]) + '" fill="none" stroke="' + PURP + '" stroke-width="2.2"/>';
-    s += '<path d="M2,' + py(tea[0]) + " L" + (w * 0.5) + "," + py(tea[1]) + " L" + (w - 2) + "," + py(tea[2]) + '" fill="none" stroke="' + TEALC + '" stroke-width="2"/>';
-    s += '<line x1="0" x2="' + w + '" y1="' + (h - 2) + '" y2="' + (h - 2) + '" stroke="#8E8E93" stroke-dasharray="2 2"/>';
+  if (P.pur) {
+    var pl = function (arr, c, sw) { return '<path d="' + arr.map(function (f, i) { return (i ? "L" : "M") + (2 + i * (w - 4) / 6).toFixed(1) + "," + (2 + f * (h - 4)).toFixed(1); }).join("") + '" fill="none" stroke="' + c + '" stroke-width="' + sw + '" stroke-linejoin="round"/>'; };
+    s += '<line x1="0" x2="' + w + '" y1="' + (2 + Z * (h - 4) + 1.5).toFixed(1) + '" y2="' + (2 + Z * (h - 4) + 1.5).toFixed(1) + '" stroke="#8E8E93" stroke-dasharray="2 2"/>';
+    s += pl(P.tea, TEALC, 2) + pl(P.pur, PURP, 2.2);
     if (labels) s += '<text x="1" y="' + (h - 6) + '" fill="#8E8E93" font-size="8">$0</text>';
     return s + "</svg>";
   }
@@ -2612,14 +2631,20 @@ function cashNow() {
   if (!XB.rrp || !XB.rrp.k.length || !XB.res || !XB.res.k.length) return null;
   var rl0 = XB.rrp.k[XB.rrp.k.length - 1], rrp = XB.rrp.o[rl0], peak = Math.max.apply(null, XB.rrp.k.map(function (d) { return XB.rrp.o[d]; }));
   // reserves swing $100B+ week to week (Treasury's cash, month-ends), so compare 4-week averages,
-  // now vs 3 months earlier, and call it refilling only on a move beyond that churn ($50B)
-  var rl = XB.res.k[XB.res.k.length - 1], rNow = XB.res.o[rl];
-  var avg4 = function (endT) { var ks = XB.res.k.filter(function (d) { var t = tOf(d); return t <= endT && t > endT - 28 * DAY; }); return ks.length ? ks.reduce(function (t, d) { return t + XB.res.o[d]; }, 0) / ks.length : null; };
-  var aNow = avg4(tOf(rl)), aThen = avg4(tOf(rl) - 91 * DAY);
-  var chg = aNow != null && aThen != null ? Math.round((aNow - aThen) / 1000) : null;
-  var k = rrp >= 50 ? "cush" : chg != null && chg >= 50 ? "refill" : "buffer";
+  // now vs 3 months earlier, for both reserves and the spare tank, with a $50B bar for a real move
+  var avg4 = function (S, endT) { var ks = S.k.filter(function (d) { var t = tOf(d); return t <= endT && t > endT - 28 * DAY; }); return ks.length ? ks.reduce(function (t, d) { return t + S.o[d]; }, 0) / ks.length : null; };
+  var rl = XB.res.k[XB.res.k.length - 1], rNow = XB.res.o[rl], endT = Math.max(tOf(rl), tOf(rl0));
+  var rA = avg4(XB.res, endT), rB = avg4(XB.res, endT - 91 * DAY), tA = avg4(XB.rrp, endT), tB = avg4(XB.rrp, endT - 91 * DAY);
+  var chg = rA != null && rB != null ? Math.round((rA - rB) / 1000) : null, tchg = tA != null && tB != null ? Math.round(tA - tB) : null;
+  var k;
+  if (rrp < 50) k = chg != null && chg >= 50 ? "refill" : "buffer";
+  else if (tchg != null && tchg >= 50) k = "fill";
+  else if (tchg != null && tchg <= -50) k = chg != null && chg <= -50 ? "both" : "absorb";
+  else k = "cush";
   var P = RPC.filter(function (x) { return x.k === k; })[0];
-  return { k: k, n: P.n, day: rl0, why: "reverse repo " + (rrp < 50 ? "is down to " : "holds ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") + "; reserves $" + (rNow / 1e6).toFixed(2) + "T" + (chg == null ? "" : ", 4-week average " + (chg < 0 ? "down $" + Math.abs(chg) : "up $" + chg) + "B vs 3 months ago") };
+  return { k: k, n: P.n, day: rl0, why: "reverse repo " + (rrp < 50 ? "is down to " : "holds ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") +
+    (rrp >= 50 && tchg != null ? ", 4-week average " + (tchg < 0 ? "down $" + Math.abs(tchg) : "up $" + tchg) + "B vs 3 months ago" : "") +
+    "; reserves $" + (rNow / 1e6).toFixed(2) + "T" + (chg == null ? "" : ", 4-week average " + (chg < 0 ? "down $" + Math.abs(chg) : "up $" + chg) + "B vs 3 months ago") };
 }
 function rpItem(P, on) {
   return '<div class="it' + (on ? " now" : "") + '"><div class="gl">' + rpGlyph(P, 76, 48, true) + "</div><div><b>" + xEsc(P.n) + (on ? ' <span style="display:inline;color:#FFD60A;font-size:12px">· now</span>' : "") + "</b>" +
@@ -2646,7 +2671,7 @@ function openCashHow() {
     '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> <b style="color:' + PURP + '">Purple</b> is bank reserves, the cash banks keep at the Fed and lend from. <b style="color:' + TEALC + '">Teal</b> is the Fed' + Q + 's reverse repo facility: a spare tank where money funds parked cash they had no other use for. The dashed line is $0. While the spare tank holds money, it absorbs the days when cash gets pulled out of the system; once it' + Q + 's empty, those days hit reserves, and repo rates, directly.</div>' +
     RPC.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
-    '<div class="sub2">How today is tagged: Cushion left if reverse repo holds $50B or more; else Refilling if reserves’ last-4-week average is up $50B or more from the 4-week average 3 months earlier (reserves swing $100B+ week to week, so smaller moves are noise); else No cushion. Glyphs are schematic, not data.</div>');
+    '<div class="sub2">How today is tagged, on 4-week averages vs. 3 months earlier (reserves swing $100B+ week to week, so a move counts only at $50B or more). Reverse repo under $50B: Refilling if reserves are up $50B+, else No cushion. Reverse repo $50B or more: Tank filling if it' + Q + 's up $50B+; if it' + Q + 's down $50B+, Both draining when reserves are down $50B+ too, else Tank absorbing the drain; otherwise Cushion left. Glyphs are schematic, not data.</div>');
 }
 el("priceHow").addEventListener("click", openPriceHow);
 el("cashHow").addEventListener("click", openCashHow);
