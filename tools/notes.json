@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "Spare cash reads correctly: Refilling now needs reserves' 4-week average up $50B or more from 3 months earlier (weekly swings are bigger than that), so choppy, flat reserves with an empty tank show as No cushion. Also fixes the repo charts going blank on short ranges with no weekly reserves reading."
+  },
+  {
+   "d": "2026-12-06",
    "t": "IORB is now a gold dashed line, labeled, in every repo glyph and on the price-of-cash chart (app and PDF), matching the Fed's-range chart, so it's clear what blue is being compared with."
   },
   {
