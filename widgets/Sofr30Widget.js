@@ -1616,9 +1616,10 @@ window.printPdf = function (jsPDF, fonts) {
 
     // 3. The price of cash
     doc.addPage([W, H], "landscape"); pg++;
-    var hl3 = PN ? "Overnight Cash: " + PN.n + ". " + PN.why.charAt(0).toUpperCase() + PN.why.slice(1) : spNow != null ? "Overnight Cash Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " What the Fed Pays Banks" : "The Price of Cash";
+    var RG = regimeNow();
+    var hl3 = PN ? "Overnight Cash: " + PN.n + (RG ? " (Fed Regime: " + RG.n + ")" : "") + ". " + PN.why.charAt(0).toUpperCase() + PN.why.slice(1) : spNow != null ? "Overnight Cash Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " What the Fed Pays Banks" : "The Price of Cash";
     font(true, 16, INK);
-    if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "Overnight Cash: " + PN.n;
+    if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "Overnight Cash: " + PN.n + (RG ? " (Fed Regime: " + RG.n + ")" : "");
     top = headline(hl3);
     titles(top, "Is Overnight Cash Cheap or Tight?", "Above zero, cash is getting scarce, and your banks get pickier about lending it.", (64 + CR) / 2);
     var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
@@ -1823,6 +1824,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="sub2" style="color:#FFFFFF;font-size:15px">Is overnight cash cheap or tight?</div>
     <div class="note" style="margin:2px 0 4px">Above zero, cash is getting scarce, and your banks get pickier about lending it. (SOFR minus what the Fed pays banks on reserves, IORB, in bps.)</div>
     <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="priceHow">How to read</span><span class="nowTag" id="priceNow" style="margin-left:0"></span></div>
+    <div class="nowTag" id="regimeNow" style="margin:2px 0 2px;color:#E5E5EA;font-weight:600"></div>
     <div class="ro" id="ro3"></div>
     <div class="cw"><svg class="xc" id="c3"></svg><div class="xt" id="t3"></div></div>
     <div class="legend" id="lg3" style="margin-top:6px"></div>
@@ -2628,7 +2630,17 @@ function priceNow() {
   var P = RP.filter(function (x) { return x.k === r; })[0];
   return { k: r, n: P.n, why: why, day: last };
 }
-// spare cash left today (bottom chart)
+// the Fed's own vocabulary: abundant / ample / scarce, from the same 20 days of SOFR minus IORB
+function regimeNow() {
+  if (!XB.on || !XB.iorb || !XB.on.k.length) return null;
+  var sp = [];
+  XB.on.k.slice(-20).forEach(function (d) { var i = iorbOn(d); if (i != null) sp.push((XB.on.o[d] - i) * 100); });
+  if (sp.length < 5) return null;
+  var avg = sp.reduce(function (t, v) { return t + v; }, 0) / sp.length, hot = sp.filter(function (v) { return v >= 10; }).length;
+  var n = avg > 5 || hot >= 3 ? "Scarce" : avg > 0 ? "Ample, edging toward scarce" : avg >= -5 ? "Ample" : "Abundant";
+  return { n: n, avg: avg, hot: hot };
+}
+// liquidity slack today (bottom chart)
 function cashNow() {
   if (!XB.rrp || !XB.rrp.k.length || !XB.res || !XB.res.k.length) return null;
   var rl0 = XB.rrp.k[XB.rrp.k.length - 1], rrp = XB.rrp.o[rl0], peak = Math.max.apply(null, XB.rrp.k.map(function (d) { return XB.rrp.o[d]; }));
@@ -2662,6 +2674,13 @@ function openPriceHow() {
     (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why.charAt(0).toUpperCase() + N0.why.slice(1)) + ".</div>" : "") +
     '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> Each is a cartoon of a few weeks of the chart. The <b style="color:' + GOLDC + '">gold dashed line is IORB</b>, what the Fed pays banks on cash parked there: the bank' + Q + 's do-nothing rate. <b style="color:' + CYAN + '">Blue</b> is overnight SOFR, what borrowing cash overnight costs, and the base your warehouse lines float over. <b style="color:' + ORNG + '">Orange</b> is what the day' + Q + 's costliest borrowers paid; it moves first. The gray dotted vertical line is a month-end. What matters is where blue sits against the gold line: under it, cash is easy; on it, normal; above it, scarce.</div>' +
     RP.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
+    (function () {
+      var R0 = regimeNow();
+      return '<div class="h2" style="font-size:16px;margin-top:18px">The Fed' + Q + 's words: abundant, ample, scarce</div>' +
+        (R0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px"><b style="color:#FFD60A">Now: ' + xEsc(R0.n) + "</b>. SOFR averaged " + xEsc(bpsS(R0.avg)) + " vs IORB over the last 20 days" + (R0.hot ? ", with " + R0.hot + " day" + (R0.hot > 1 ? "s" : "") + " at +10 bps or more" : "") + ".</div>" : "") +
+        '<div class="sub2">This is how the Fed and the market describe the same thing. <b style="color:#FFFFFF">Abundant</b>: so much cash that changes in reserves don' + Q + 't move overnight rates (2021' + String.fromCharCode(8211) + '22). <b style="color:#FFFFFF">Ample</b>: rates start to respond a little as reserves change; where the Fed says it wants to be. <b style="color:#FFFFFF">Scarce</b>: small drops in reserves cause big jumps in rates (Sep 2019). There' + Q + 's no official line; the Fed watches several signals, starting with where overnight rates sit against IORB, which is this chart.</div>' +
+        '<div class="sub2">How the label is set, on the 20-day average of SOFR minus IORB: Abundant below ' + String.fromCharCode(8722) + '5 bps; Ample ' + String.fromCharCode(8722) + '5 to 0; Ample, edging toward scarce 0 to +5; Scarce above +5, or +10 bps or more on 3 or more of the last 20 days.</div>';
+    })() +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
     '<div class="sub2"><b>$ scale.</b> ' + xEsc(RP_DOLLARS) + "</div>" +
     '<div class="sub2">How today is tagged (SOFR minus IORB, last 20 business days): Cash crunch if it was +10 bps or more on 3+ of the last 10 days, or +15 or more on a day not within 2 business days of a month-end; else Month-end blip if it hit +10 (or the 99th percentile +15) within 2 business days of a month-end in the last 10 days; else Cash getting tight if it averaged above +1, Normal from −3 to +1, Cash everywhere below −3. Glyphs are schematic, not data.</div>');
@@ -2681,6 +2700,8 @@ el("howWrap").addEventListener("click", function (ev) { if (ev.target.id === "ho
 function renderRepoNow() {
   var P0 = priceNow(), C0 = cashNow();
   el("priceNow").textContent = P0 ? "Now: " + P0.n : "";
+  var R0 = regimeNow();
+  el("regimeNow").textContent = R0 ? "Fed regime: " + R0.n : "";
   el("cashNow").textContent = C0 ? "Now: " + C0.n : "";
 }
 function renderAllX() { renderCalls(); renderXCharts(); renderRepoNow(); }
