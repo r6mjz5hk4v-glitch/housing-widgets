@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "Main chart: the part ahead now matches the range you pick (3M shows 3 months ahead, 1Y a year) on one calendar scale, and the axis fits what's on screen, so the history isn't squashed. The cushions chart gets two axes, so reserves' moves show."
+  },
+  {
+   "d": "2026-12-06",
    "t": "Removes the 5-, 21- and 63-day moving-average lines; the 30-day SOFR line now leads the chart in full color."
   },
   {

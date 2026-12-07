@@ -1465,9 +1465,9 @@ window.printPdf = function (jsPDF, fonts) {
   if (FU) {
     var lp = FU.pts[FU.pts.length - 1], d1 = Math.round((lp[1] - lastV) * 100), dotEnd = FU.dots.length ? FU.dots[FU.dots.length - 1] : null;
     var hl1 = "Futures Put 30-Day SOFR at " + lp[1].toFixed(2) + "% by " + my(isoOf(lp[0])) + ", " + (d1 === 0 ? "Even With" : bpsW(d1) + (d1 < 0 ? " Below" : " Above")) + " Today" +
-      (dotEnd ? "; the Fed" + AP + "s Median Dot Implies " + dotEnd.v.toFixed(2) + "%" : "");
+      (dotEnd ? "; the Fed" + AP + "s End-" + AP + dotEnd.y.slice(2) + " Median Dot Implies " + dotEnd.v.toFixed(2) + "%" : "");
     font(true, 16, INK); // the smallest size headline() tries: if it still wraps, say it shorter
-    if (dotEnd && doc.splitTextToSize(hl1, W - 72).length > 1) hl1 = "Futures Put 30-Day SOFR at " + lp[1].toFixed(2) + "% by " + my(isoOf(lp[0])) + "; the Fed" + AP + "s Dot Implies " + dotEnd.v.toFixed(2) + "%";
+    if (dotEnd && doc.splitTextToSize(hl1, W - 72).length > 1) hl1 = "Futures Put 30-Day SOFR at " + lp[1].toFixed(2) + "% by " + my(isoOf(lp[0])) + "; the Fed" + AP + "s End-" + AP + dotEnd.y.slice(2) + " Dot Implies " + dotEnd.v.toFixed(2) + "%";
     top = headline(hl1);
   } else top = headline("30-Day SOFR at " + lastV.toFixed(2) + "%, " + (chg === 0 ? "Unchanged " : (chg > 0 ? "Up " : "Down ") + Math.abs(chg) + " bps ") + period);
   var withTab = !!(FU && X.path);
@@ -1476,7 +1476,7 @@ window.printPdf = function (jsPDF, fonts) {
   var v1 = P.map(function (p) { return p.v; });
   if (FU) { FU.pts.forEach(function (q) { v1.push(q[1]); }); FU.dots.forEach(function (q) { v1.push(q.v); }); }
   v1.push(Math.min.apply(null, v1) - 0.04); // room under the lowest point for its label and the meeting ticks
-  var sc1 = scale(v1, 0.3), hW = FU ? (R1 - L1) * 0.62 : R1 - L1;
+  var sc1 = scale(v1, 0.3), hW = FU ? (R1 - L1) * (t1 - t0) / Math.max(DAY, FU.t1 - t0) : R1 - L1;
   var x1 = function (t) { return t <= t1 ? L1 + (t - t0) / Math.max(1, t1 - t0) * hW : L1 + hW + (t - t1) / (FU.t1 - t1) * (R1 - L1 - hW); };
   var F1 = tframe(top, L1, R1, t0, FU ? FU.t1 : t1, sc1, function (v) { return v.toFixed(2) + "%"; }, x1);
   dateTicks({ X: function (t) { return t <= t1 ? x1(t) : -999; }, L: L1, R: L1 + hW, B: F1.B }, t0, t1, 40);
@@ -1600,17 +1600,20 @@ window.printPdf = function (jsPDF, fonts) {
     legend(F3, [{ t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th percentile - IORB", c: CORNG, lw: 0.9 }], cx);
     // right: reserves and reverse repo
     hv = halves[1]; cx = (hv.L + hv.R) / 2;
-    titles(top, "The Cash Cushions: Bank Reserves and Reverse Repo", "$ · reserves weekly average, reverse repo daily", cx);
-    var v4 = [0]; sRes.concat(sRrp).forEach(function (q) { v4.push(q[1]); });
-    var F4 = tframe(top, hv.L, hv.R, t0, t1, scale(v4, 100), function (v) { return v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 ? 1 : 0) + "T" : "$" + Math.round(v) + "B"; });
+    titles(top, "The Cash Cushions: Bank Reserves and Reverse Repo", "Reserves $T, weekly average (left) · reverse repo $B, daily (right)", cx);
+    // two axes: reserves on the left ($T, fitted to their own moves), reverse repo on the right ($B, from zero)
+    var v4 = sRes.map(function (q) { return q[1]; });
+    var sc4 = scale(v4.length ? v4 : [0, 1], 50);
+    var F4 = tframe(top, hv.L, hv.R, t0, t1, sc4, function (v) { return "$" + (v / 1000).toFixed(2) + "T"; });
+    var r4 = sRrp.map(function (q) { return q[1]; }), sr4 = scale([0].concat(r4), 1); sr4.lo = 0;
+    var Y4r = function (v) { return F4.B - (v - sr4.lo) / (sr4.hi - sr4.lo) * (F4.B - F4.T); };
+    for (var g4 = 0; g4 <= sr4.hi + sr4.st / 2; g4 += sr4.st) { font(false, 8.5, CTEAL); doc.text("$" + (g4 >= 100 ? Math.round(g4).toLocaleString("en-US") : g4 % 1 ? g4.toFixed(1) : String(g4)) + "B", hv.R + 6, Y4r(g4) + 3); }
     dateTicks(F4, t0, t1, 46);
     tline(F4, sRes, CPURP, 2);
-    tline(F4, sRrp, CTEAL, 1.6);
-    var e4 = [];
-    if (resNow != null) e4.push({ y: F4.Y(resNow), t: "$" + (resNow / 1000).toFixed(2) + "T", c: CPURP });
-    if (rrpNow != null) e4.push({ y: F4.Y(rrpNow), t: "$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", c: CTEAL });
-    endLabels(F4, e4, 6);
-    legend(F4, [{ t: "Bank reserves", c: CPURP, lw: 2 }, { t: "Reverse repo (ON RRP)", c: CTEAL, lw: 1.6 }], cx);
+    tline({ X: F4.X, Y: Y4r }, sRrp, CTEAL, 1.6);
+    if (resNow != null) { doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), F4.Y(resNow), 2.6, "FD"); whiteTxt("$" + (resNow / 1000).toFixed(2) + "T", F4.X(t1) - 6, F4.Y(resNow) - 6, CPURP, "right"); }
+    if (rrpNow != null) { doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), Y4r(rrpNow), 2.6, "FD"); whiteTxt("$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", F4.X(t1) - 6, Y4r(rrpNow) + (Y4r(rrpNow) > F4.B - 14 ? -6 : 13), CTEAL, "right"); }
+    legend(F4, [{ t: "Bank reserves (left)", c: CPURP, lw: 2 }, { t: "Reverse repo (right)", c: CTEAL, lw: 1.6 }], cx);
     banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR 99th percentile SOFR99, overnight reverse repo RRPONTSYD) and Board of Governors (interest on reserve balances IORB; reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Quarter- and year-ends are when dealers shrink balance sheets and repo rates spike; with reverse repo near empty, falling reserves feed straight into repo rates.");
   }
   return doc;
@@ -1986,7 +1989,8 @@ function render() {
     hi = mid + D.minSpan / 2;
     lo = mid - D.minSpan / 2;
   }
-  var plotW = w - m.l - m.r, histW = FUTC ? Math.round(plotW * (pts.length > 40 ? 0.7 : 0.62)) : plotW;
+  // history and the part ahead share one calendar scale (business days spread evenly on the left)
+  var plotW = w - m.l - m.r, histW = FUTC ? Math.round(plotW * (FUTC.t0 - tOf(pts[0].date)) / Math.max(DAY, FUTC.t1 - tOf(pts[0].date))) : plotW;
   var x = function (i) { return m.l + i * histW / Math.max(1, pts.length - 1); };
   var y = function (v) { return m.t + (hi - v) / (hi - lo) * (h - m.t - m.b); };
   var xf = FUTC ? function (t) { return m.l + histW + (t - FUTC.t0) / (FUTC.t1 - FUTC.t0) * (plotW - histW); } : null;
@@ -2239,8 +2243,9 @@ function futModel() {
   if (!meets.length) return null;
   var recent = XB.on.k.filter(function (d) { return d <= last.date; }).slice(-5);
   var cur = recent.reduce(function (t, d) { return t + XB.on.o[d]; }, 0) / Math.max(1, recent.length);
-  var lastM = meets[meets.length - 1].date, yEnd = tOf(lastM.slice(0, 4) + "-12-31");
-  var endT = yEnd - tOf(lastM) < 75 * DAY ? yEnd : tOf(lastM) + 35 * DAY;
+  // the part ahead covers as much time as the history on screen, up to a year: one calendar scale
+  var histSpan = lastT - tOf(D.pts[win.a].date), endT = lastT + Math.max(7 * DAY, Math.min(365 * DAY, histSpan));
+  meets = meets.filter(function (m) { return tOf(m.date) <= endT; });
   var rateOn = function (t) {
     if (t <= lastT) { var a = onOrBefore(XB.on.o, XB.on.k, isoOf(t)); return a ? a.v : cur; }
     var r = cur;
@@ -2252,7 +2257,7 @@ function futModel() {
   for (var t = lastT + DAY; t <= endT; t += DAY) pts.push([t, avgAt(t) + off, rateOn(t)]);
   var gap = midGap(), dots = [];
   var R = X.dots && X.dots.length ? X.dots[X.dots.length - 1] : null;
-  if (R && gap != null) Object.keys(R.vals).forEach(function (y) { var t = tOf(y + "-12-31"); if (t > lastT && t <= endT + 2 * DAY) dots.push({ t: Math.min(t, endT), y: y, ff: R.vals[y], v: R.vals[y] + gap }); });
+  if (R && gap != null) Object.keys(R.vals).forEach(function (y) { var t = tOf(y + "-12-31"); if (t > lastT && t <= endT) dots.push({ t: t, y: y, ff: R.vals[y], v: R.vals[y] + gap }); });
   return { t0: lastT, t1: endT, pts: pts, meets: meets, dots: dots, gap: gap, cur: cur, round: R };
 }
 function futAt(F, t) {
@@ -2291,30 +2296,45 @@ function niceStep(range, target) { var raw = range / (target || 4), p = Math.pow
 // spec: { lines: [{ k (XB key) or o/keys, f (value -> plotted), color, w, dash, label }], band: [loKey, upKey],
 //         fmt (axis), minSpan, zero: label, qEnds: true }
 function dchart(id, spec) {
-  var svg2 = el("c" + id), w = svg2.clientWidth || 340, h = svg2.clientHeight || 190, m = { l: 4, r: 46, t: 10, b: 22 };
+  var svg2 = el("c" + id), w = svg2.clientWidth || 340, h = svg2.clientHeight || 190, dual = spec.lines.some(function (l) { return l.ax === "r"; });
+  var m = { l: dual ? 44 : 4, r: 46, t: 10, b: 22 };
   svg2.setAttribute("viewBox", "0 0 " + w + " " + h);
   var T = winT(), a = T[0], b = T[1];
   var X2 = function (t) { return m.l + (t - a) / Math.max(DAY, b - a) * (w - m.l - m.r); };
-  var vals = [], L = [];
+  var vals = { l: [], r: [] }, L = [];
   spec.lines.forEach(function (ln) {
     var src = ln.src || XB[ln.k];
     if (!src) return;
-    var p = [];
-    src.k.forEach(function (d) { var t = tOf(d); if (t < a - 8 * DAY || t > b) return; var v = ln.f ? ln.f(d, src.o[d]) : src.o[d]; if (v == null || !isFinite(v)) return; p.push([t, v]); if (t >= a) vals.push(v); });
-    L.push({ ln: ln, p: p });
+    var p = [], side = ln.ax === "r" ? "r" : "l";
+    src.k.forEach(function (d) { var t = tOf(d); if (t < a - 8 * DAY || t > b) return; var v = ln.f ? ln.f(d, src.o[d]) : src.o[d]; if (v == null || !isFinite(v)) return; p.push([t, v]); if (t >= a) vals[side].push(v); });
+    L.push({ ln: ln, p: p, side: side });
   });
-  if (spec.band) { var bl = XB[spec.band[0]], bu = XB[spec.band[1]]; bl.k.forEach(function (d) { var t = tOf(d); if (t >= a && t <= b) { vals.push(bl.o[d]); var u = onOrBefore(bu.o, bu.k, d); if (u) vals.push(u.v); } }); }
-  if (spec.zero != null) vals.push(0);
-  if (vals.length < 2) { svg2.innerHTML = '<text x="8" y="24" fill="#8E8E93" font-size="12">No data in this range yet</text>'; return null; }
-  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals), pad = (hi - lo) * 0.08 || 0.05; lo -= pad; hi += pad;
-  if (hi - lo < (spec.minSpan || 0)) { var mid = (hi + lo) / 2; lo = mid - spec.minSpan / 2; hi = mid + spec.minSpan / 2; }
-  var Y2 = function (v) { return m.t + (hi - v) / (hi - lo) * (h - m.t - m.b); };
-  var s = "", st = niceStep(hi - lo, 4);
-  for (var g = Math.ceil(lo / st - 1e-9) * st; g <= hi + 1e-9; g += st) {
+  if (spec.band) { var bl = XB[spec.band[0]], bu = XB[spec.band[1]]; bl.k.forEach(function (d) { var t = tOf(d); if (t >= a && t <= b) { vals.l.push(bl.o[d]); var u = onOrBefore(bu.o, bu.k, d); if (u) vals.l.push(u.v); } }); }
+  if (spec.zero != null) vals.l.push(0);
+  if (dual) vals.r.push(0); // the right axis (reverse repo) starts at zero
+  if (vals.l.length + vals.r.length < 2) { svg2.innerHTML = '<text x="8" y="24" fill="#8E8E93" font-size="12">No data in this range yet</text>'; return null; }
+  var fit = function (v, minSpan, padTop) {
+    if (!v.length) return null;
+    var lo = Math.min.apply(null, v), hi = Math.max.apply(null, v), pad = (hi - lo) * 0.08 || 0.05; lo -= pad; hi += pad * (padTop || 1);
+    if (hi - lo < (minSpan || 0)) { var mid = (hi + lo) / 2; lo = mid - minSpan / 2; hi = mid + minSpan / 2; }
+    return { lo: lo, hi: hi };
+  };
+  var SL = fit(vals.l, spec.minSpan), SR = dual ? fit(vals.r, spec.minSpanR || 1) : null;
+  if (SR) SR.lo = 0;
+  var Yof = function (S) { return function (v) { return m.t + (S.hi - v) / (S.hi - S.lo) * (h - m.t - m.b); }; };
+  var Y2 = Yof(SL), YR = SR ? Yof(SR) : null;
+  var s = "", st = niceStep(SL.hi - SL.lo, 4), colL = dual ? spec.colorL : "#98989F";
+  for (var g = Math.ceil(SL.lo / st - 1e-9) * st; g <= SL.hi + 1e-9; g += st) {
     s += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + Y2(g).toFixed(1) + '" y2="' + Y2(g).toFixed(1) + '" stroke="' + (Math.abs(g) < st / 1000 && spec.zero != null ? "#8E8E93" : "#3A3A3C") + '"/>';
-    s += '<text x="' + (w - m.r + 6) + '" y="' + (Y2(g) + 4).toFixed(1) + '" fill="#98989F" font-size="11">' + spec.fmt(g) + "</text>";
+    s += dual
+      ? '<text x="' + (m.l - 6) + '" y="' + (Y2(g) + 4).toFixed(1) + '" fill="' + colL + '" font-size="11" text-anchor="end">' + spec.fmt(g) + "</text>"
+      : '<text x="' + (w - m.r + 6) + '" y="' + (Y2(g) + 4).toFixed(1) + '" fill="#98989F" font-size="11">' + spec.fmt(g) + "</text>";
   }
-  if (spec.zero != null) s += '<text x="' + (m.l + 2) + '" y="' + (Y2(0) - 4).toFixed(1) + '" fill="#98989F" font-size="10" font-weight="600">' + spec.zero + "</text>";
+  if (SR) {
+    var sr = niceStep(SR.hi - SR.lo, 4);
+    for (var g2 = 0; g2 <= SR.hi + 1e-9; g2 += sr) s += '<text x="' + (w - m.r + 6) + '" y="' + (YR(g2) + 4).toFixed(1) + '" fill="' + spec.colorR + '" font-size="11">' + spec.fmtR(g2) + "</text>";
+  }
+  if (spec.zero) s += '<text x="' + (w - m.r - 3) + '" y="' + (Y2(0) + 12).toFixed(1) + '" fill="#98989F" font-size="10" font-weight="600" text-anchor="end">' + spec.zero + "</text>";
   // quarter-ends, where repo pressure tends to show
   if (spec.qEnds) for (var yy = +isoOf(a).slice(0, 4); yy <= +isoOf(b).slice(0, 4); yy++) ["03-31", "06-30", "09-30", "12-31"].forEach(function (md) { var t = tOf(yy + "-" + md); if (t > a && t < b) s += '<line x1="' + X2(t).toFixed(1) + '" x2="' + X2(t).toFixed(1) + '" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.12" stroke-dasharray="2 3"/>'; });
   if (spec.band) {
@@ -2324,16 +2344,16 @@ function dchart(id, spec) {
   }
   var drawn = [];
   L.forEach(function (o) {
-    var d = "", pl = [];
-    o.p.forEach(function (q, j) { var xx = Math.max(m.l, X2(q[0])), yv = Y2(q[1]); d += (j ? "L" : "M") + xx.toFixed(1) + "," + yv.toFixed(1); pl.push([xx, yv]); });
+    var Yy = o.side === "r" ? YR : Y2, d = "", pl = [];
+    o.p.forEach(function (q, j) { var xx = Math.max(m.l, X2(q[0])), yv = Yy(q[1]); d += (j ? "L" : "M") + xx.toFixed(1) + "," + yv.toFixed(1); pl.push([xx, yv]); });
     if (d) s += '<path d="' + d + '" fill="none" stroke="' + o.ln.color + '" stroke-width="' + (o.ln.w || 1.6) + '"' + (o.ln.dash ? ' stroke-dasharray="' + o.ln.dash + '"' : "") + ' stroke-linejoin="round"/>';
     drawn.push(pl);
   });
   // the newest value of each line, at its end, where it crosses nothing
   var taken = [], P = [m.l, w - m.r - 2, m.t, h - m.b];
-  L.forEach(function (o, k) {
+  L.forEach(function (o) {
     if (!o.p.length || o.ln.noEnd) return;
-    var q = o.p[o.p.length - 1], xx = X2(q[0]), yv = Y2(q[1]), txt = o.ln.endFmt ? o.ln.endFmt(q[1]) : spec.fmt(q[1]), tw = txt.length * 6.2 + 4;
+    var Yy = o.side === "r" ? YR : Y2, q = o.p[o.p.length - 1], xx = X2(q[0]), yv = Yy(q[1]), txt = o.ln.endFmt ? o.ln.endFmt(q[1]) : spec.fmt(q[1]), tw = txt.length * 6.2 + 4;
     s += '<circle cx="' + xx.toFixed(1) + '" cy="' + yv.toFixed(1) + '" r="3.5" fill="#1C1C1E" stroke="' + o.ln.color + '" stroke-width="1.8"/>';
     var bx = endSpot(xx, yv, tw, 13, P, drawn, taken);
     s += '<text x="' + (bx[0] + 2).toFixed(1) + '" y="' + (bx[1] + 10.5).toFixed(1) + '" fill="' + o.ln.color + '" font-size="11" font-weight="700">' + txt + "</text>";
@@ -2360,10 +2380,12 @@ function repoSpec() {
     { k: "on", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: CYAN, w: 1.8, label: "SOFR − IORB", endFmt: bpsS },
   ] };
 }
+// two axes: reserves (left, $T, fitted to their own moves) and reverse repo (right, $B, from zero)
 function liqSpec() {
-  return { fmt: function (v) { return v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 ? 1 : 0) + "T" : "$" + Math.round(v) + "B"; }, minSpan: 100, zero: "", lines: [
-    { k: "res", f: function (d, v) { return v / 1000; }, color: PURP, w: 2, label: "Bank reserves", endFmt: function (v) { return "$" + (v / 1000).toFixed(2) + "T"; } },
-    { k: "rrp", color: TEALC, w: 1.6, label: "Reverse repo (ON RRP)", endFmt: fmtB },
+  return { fmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; }, minSpan: 50000, colorL: PURP, colorR: TEALC,
+    fmtR: function (v) { return "$" + (v >= 100 ? Math.round(v).toLocaleString("en-US") : v % 1 ? v.toFixed(1) : String(v)) + "B"; }, minSpanR: 1, lines: [
+    { k: "res", color: PURP, w: 2, label: "Bank reserves (left)", endFmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; } },
+    { k: "rrp", ax: "r", color: TEALC, w: 1.6, label: "Reverse repo (right)", endFmt: fmtB },
   ] };
 }
 function legendHtml(spec, extra) {
@@ -2437,7 +2459,8 @@ function mainExtras(x, y, w, h, m, histW, xf, base, dPath, mainColor) {
   });
   var lx = x(pts.length - 1), ly = y(pts[pts.length - 1].v), P = [m.l, w - m.r - 2, m.t, base - 10];
   var key = el("aheadKey");
-  key.innerHTML = (FUTC ? '<span><i style="background:repeating-linear-gradient(90deg,' + PATHC + ' 0 5px,transparent 5px 8px)"></i>Futures, as SOFR</span><span><i style="background:transparent;border:2px solid ' + PINK + ';width:8px;height:8px;border-radius:50%"></i>Fed median dot, as SOFR</span>' : "") +
+  key.innerHTML = (FUTC ? '<span><i style="background:repeating-linear-gradient(90deg,' + PATHC + ' 0 5px,transparent 5px 8px)"></i>Futures, as SOFR</span>' : "") +
+    (FUTC && FUTC.dots.length ? '<span><i style="background:transparent;border:2px solid ' + PINK + ';width:8px;height:8px;border-radius:50%"></i>Fed median dot, as SOFR</span>' : "") +
     (DEC.length ? '<span style="color:#98989F;font-weight:500">FOMC ticks: <b style="color:#30D158">cut</b> · <b style="color:#FF453A">hike</b> · hold</span>' : "");
   key.style.display = key.innerHTML ? "" : "none";
   if (FUTC) {
@@ -2457,7 +2480,7 @@ function mainExtras(x, y, w, h, m, histW, xf, base, dPath, mainColor) {
     lab(lx, ly, pct(pts[pts.length - 1].v), mainColor);
     lab(ex, ey, pct(lp[1]), PATHC);
     FUTC.dots.forEach(function (dt) { lab(xf(dt.t), y(dt.v), String.fromCharCode(8217) + dt.y.slice(2) + " " + pct(dt.v), PINK); });
-    s += '<text x="' + (w - m.r) + '" y="' + (h - 6) + '" fill="#98989F" font-size="11" text-anchor="end">' + mYr(isoOf(FUTC.t1)) + "</text>";
+    s += '<text x="' + (w - m.r) + '" y="' + (h - 6) + '" fill="#98989F" font-size="11" text-anchor="end">' + (FUTC.t1 - FUTC.t0 < 75 * DAY ? fmtDate(isoOf(FUTC.t1)) : mYr(isoOf(FUTC.t1))) + "</text>";
   } else {
     s += '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="#1C1C1E" stroke="' + mainColor + '" stroke-width="2"/>';
     var txt = pct(pts[pts.length - 1].v), tw = txt.length * 6.1 + 4, bx = endSpot(lx, ly, tw, 13, [m.l, w - 2, m.t, base - 10], lines, taken);
