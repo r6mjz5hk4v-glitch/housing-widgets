@@ -1624,8 +1624,11 @@ window.printPdf = function (jsPDF, fonts) {
     if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "Overnight Cash: " + PN.n + (RG ? " (Fed Regime: " + RG.n + ")" : "");
     top = headline(hl3.split(String.fromCharCode(8722)).join("-"));
     titles(top, "Is Overnight Cash Cheap or Tight?", "Above zero, cash is getting scarce, and your banks get pickier about lending it.", (64 + CR) / 2);
-    var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
+    var SC3 = spikeCap([{ p: sSp, c: CCYAN, k: "SOFR" }, { p: s99, c: CORNG, k: "99th pct" }], t0, t1);
+    var v3 = [0]; sSp.concat(s99).forEach(function (q) { if (!SC3 || q[1] <= SC3.cap) v3.push(q[1]); });
+    if (SC3) v3.push(SC3.cap);
     var F3 = tframe(top, 64, CR, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
+    var cl3 = function (arr) { return SC3 ? arr.map(function (q) { return [q[0], Math.min(q[1], SC3.cap)]; }) : arr; };
     dateTicks(F3, t0, t1, 46);
     // month-ends: dotted lines on short views, small axis marks on long ones (quarter-ends taller)
     for (var mt3 = new Date(Date.UTC(new Date(t0).getUTCFullYear(), new Date(t0).getUTCMonth() + 1, 0, 12)); mt3.getTime() < t1; mt3 = new Date(Date.UTC(mt3.getUTCFullYear(), mt3.getUTCMonth() + 2, 0, 12))) {
@@ -1636,8 +1639,13 @@ window.printPdf = function (jsPDF, fonts) {
     }
     doc.setDrawColor(CGOLD[0], CGOLD[1], CGOLD[2]); doc.setLineWidth(1.2); doc.setLineDashPattern([4, 3], 0); doc.line(F3.L, F3.Y(0), F3.R, F3.Y(0)); doc.setLineDashPattern([], 0);
     font(true, 7.5, CGOLD); doc.text("= IORB", F3.L - 6, F3.Y(0) + 10, { align: "right" });
-    tline(F3, s99, CORNG, 0.9);
-    tline(F3, sSp, CCYAN, 1.8);
+    tline(F3, cl3(s99), CORNG, 0.9);
+    tline(F3, cl3(sSp), CCYAN, 1.8);
+    if (SC3) SC3.spikes.forEach(function (q) {
+      var xx = F3.X(q.t), yt = F3.Y(SC3.cap);
+      doc.setFillColor(q.c[0], q.c[1], q.c[2]); doc.triangle(xx - 3.5, yt + 3, xx, yt - 3, xx + 3.5, yt + 3, "F");
+      font(true, 8.5, q.c); doc.text(MON[new Date(q.t).getUTCMonth()] + " " + new Date(q.t).getUTCDate() + ", " + new Date(q.t).getUTCFullYear() + ": " + q.txt, xx + 6, yt + 9);
+    });
     var e3 = [];
     if (s99.length) e3.push({ y: F3.Y(s99[s99.length - 1][1]), t: (s99[s99.length - 1][1] >= 0 ? "+" : "-") + Math.abs(Math.round(s99[s99.length - 1][1])), c: CORNG });
     if (spNow != null) e3.push({ y: F3.Y(spNow), t: (spNow >= 0 ? "+" : "-") + Math.abs(Math.round(spNow)), c: CCYAN });
@@ -2367,6 +2375,31 @@ function winT() { return [tOf(pts[0].date), tOf(pts[pts.length - 1].date)]; }
 function niceStep(range, target) { var raw = range / (target || 4), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
 // spec: { lines: [{ k (XB key) or o/keys, f (value -> plotted), color, w, dash, label }], band: [loKey, upKey],
 //         fmt (axis), minSpan, zero: label, qEnds: true }
+// one extreme day (Sep 17, 2019: about +315 bps) would flatten years of history. When the top
+// reading in view is more than 3x the highest one away from it (more than 5 days apart), cap
+// the axis just above that (60 bps at least) and mark each day beyond it with its value.
+function spikeCap(lists, a, b) {
+  var all = [];
+  lists.forEach(function (o) { o.p.forEach(function (q) { if (q[0] >= a && q[0] <= b) all.push({ t: q[0], v: q[1], c: o.c, k: o.k }); }); });
+  if (all.length < 10) return null;
+  var top = all.reduce(function (m, q) { return q.v > m.v ? q : m; }, all[0]);
+  var rest = all.filter(function (q) { return Math.abs(q.t - top.t) > 5 * DAY; });
+  var next = rest.length ? Math.max.apply(null, rest.map(function (q) { return q.v; })) : 0;
+  if (top.v <= 3 * Math.max(next, 10)) return null;
+  var cap = Math.max(60, Math.ceil(next * 1.2 / 10) * 10), spikes = [];
+  // one arrow per episode; its label gives each line's peak, the main line first
+  all.filter(function (q) { return q.v > cap; }).sort(function (p1, p2) { return p2.v - p1.v; }).forEach(function (q) {
+    var g = spikes.filter(function (x) { return Math.abs(x.t - q.t) <= 5 * DAY; })[0];
+    if (!g) spikes.push(g = { t: q.t, v: q.v, c: q.c, by: [] });
+    if (!g.by.some(function (x) { return x.k === q.k; })) g.by.push(q);
+  });
+  spikes.forEach(function (g) {
+    g.by.sort(function (p1, p2) { return lists.findIndex(function (o) { return o.k === p1.k; }) - lists.findIndex(function (o) { return o.k === p2.k; }); });
+    g.c = g.by[0].c;
+    g.txt = g.by.map(function (q, i) { return (g.by.length > 1 ? q.k + " " : "") + (q.v >= 0 ? "+" : "-") + Math.abs(Math.round(q.v)) + (i === g.by.length - 1 ? " bps" : ""); }).join(", ");
+  });
+  return { cap: cap, spikes: spikes };
+}
 function dchart(id, spec) {
   var svg2 = el("c" + id), w = svg2.clientWidth || 340, h = svg2.clientHeight || 190, dual = spec.lines.some(function (l) { return l.ax === "r"; });
   var m = { l: dual ? 44 : 4, r: dual ? 52 : 46, t: 10, b: 22 };
@@ -2384,6 +2417,8 @@ function dchart(id, spec) {
   if (spec.band) { var bl = XB[spec.band[0]], bu = XB[spec.band[1]]; bl.k.forEach(function (d) { var t = tOf(d); if (t >= a && t <= b) { vals.l.push(bl.o[d]); var u = onOrBefore(bu.o, bu.k, d); if (u) vals.l.push(u.v); } }); }
   if (spec.zero != null) vals.l.push(0);
   if (dual) vals.r.push(0); // the right axis (reverse repo) starts at zero
+  var SC = spec.capSpike ? spikeCap(L.map(function (o) { return { p: o.p, c: o.ln.color, k: o.ln.short || o.ln.label, w: o.ln.w }; }).sort(function (p1, p2) { return p2.w - p1.w; }), a, b) : null;
+  if (SC) { vals.l = vals.l.filter(function (v) { return v <= SC.cap; }); vals.l.push(SC.cap); }
   if (vals.l.length + vals.r.length < 2) { svg2.innerHTML = '<text x="8" y="24" fill="#8E8E93" font-size="12">No data in this range yet</text>'; return null; }
   var fit = function (v, minSpan, padTop) {
     if (!v.length) return null;
@@ -2425,12 +2460,20 @@ function dchart(id, spec) {
   var drawn = [];
   L.forEach(function (o) {
     var Yy = o.side === "r" ? YR : Y2, d = "", pl = [];
-    o.p.forEach(function (q, j) { var xx = Math.max(m.l, X2(q[0])), yv = Yy(q[1]); d += (j ? "L" : "M") + xx.toFixed(1) + "," + yv.toFixed(1); pl.push([xx, yv]); });
+    o.p.forEach(function (q, j) { var xx = Math.max(m.l, X2(q[0])), yv = Yy(SC && o.side !== "r" ? Math.min(q[1], SC.cap) : q[1]); d += (j ? "L" : "M") + xx.toFixed(1) + "," + yv.toFixed(1); pl.push([xx, yv]); });
     if (d) s += '<path d="' + d + '" fill="none" stroke="' + o.ln.color + '" stroke-width="' + (o.ln.w || 1.6) + '"' + (o.ln.dash ? ' stroke-dasharray="' + o.ln.dash + '"' : "") + ' stroke-linejoin="round"/>';
     drawn.push(pl);
   });
   // the newest value of each line, at its end, where it crosses nothing
   var taken = [], P = [m.l, w - m.r - 2, m.t, h - m.b];
+  // days cut off by the cap: an arrow at the top with the date and value
+  if (SC) SC.spikes.forEach(function (q) {
+    var xx = X2(q.t), yt = Y2(SC.cap), txt = mShort(isoOf(q.t)) + ", " + isoOf(q.t).slice(0, 4) + ": " + q.txt, tw = txt.length * 6 + 4;
+    s += '<path d="M' + (xx - 4).toFixed(1) + "," + (yt + 3).toFixed(1) + " L" + xx.toFixed(1) + "," + (yt - 3).toFixed(1) + " L" + (xx + 4).toFixed(1) + "," + (yt + 3).toFixed(1) + 'Z" fill="' + q.c + '"/>';
+    var lx2 = Math.min(Math.max(m.l, xx + 6), w - m.r - tw);
+    s += '<text x="' + lx2.toFixed(1) + '" y="' + (yt + 12).toFixed(1) + '" fill="' + q.c + '" font-size="10.5" font-weight="700">' + txt + "</text>";
+    taken.push([lx2, yt + 2, lx2 + tw, yt + 14]);
+  });
   L.forEach(function (o) {
     if (!o.p.length || o.ln.noEnd) return;
     var Yy = o.side === "r" ? YR : Y2, q = o.p[o.p.length - 1], xx = X2(q[0]), yv = Yy(q[1]), txt = o.ln.endFmt ? o.ln.endFmt(q[1]) : spec.fmt(q[1]), tw = txt.length * 6.2 + 4;
@@ -2455,9 +2498,9 @@ function rangeSpec() {
 }
 function iorbOn(d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; }
 function repoSpec() {
-  return { fmt: function (v) { return String(Math.round(v)); }, minSpan: 10, zero: "IORB", zeroColor: GOLDC, qEnds: true, lines: [
-    { k: "p99", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: ORNG, w: 1, label: "99th percentile − IORB", endFmt: bpsS },
-    { k: "on", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: CYAN, w: 1.8, label: "SOFR − IORB", endFmt: bpsS },
+  return { fmt: function (v) { return String(Math.round(v)); }, minSpan: 10, zero: "IORB", zeroColor: GOLDC, qEnds: true, capSpike: true, lines: [
+    { k: "p99", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: ORNG, w: 1, label: "99th percentile − IORB", short: "99th pct", endFmt: bpsS },
+    { k: "on", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: CYAN, w: 1.8, label: "SOFR − IORB", short: "SOFR", endFmt: bpsS },
   ] };
 }
 // two axes: reserves (left, $T, fitted to their own moves) and reverse repo (right, $B, from zero)
