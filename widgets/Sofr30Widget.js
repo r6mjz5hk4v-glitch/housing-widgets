@@ -1567,7 +1567,7 @@ window.printPdf = function (jsPDF, fonts) {
       var where = onL.v > upL.v ? "Above the Fed" + AP + "s " : onL.v < loL.v ? "Below the Fed" + AP + "s " : pos >= 0.75 ? "in the Top Quarter of the Fed" + AP + "s " : pos >= 0.5 ? "in the Upper Half of the Fed" + AP + "s " : pos >= 0.25 ? "in the Lower Half of the Fed" + AP + "s " : "in the Bottom Quarter of the Fed" + AP + "s ";
       top = headline("Overnight SOFR at " + onL.v.toFixed(2) + "%, " + (dI === 0 ? "Even With IORB" : bpsW(dI) + (dI > 0 ? " Above" : " Below") + " IORB") + ", " + where + loL.v.toFixed(2) + "–" + upL.v.toFixed(2) + "% Range");
     } else top = headline("SOFR Inside the Fed" + AP + "s Target Range");
-    titles(top, "SOFR vs. the Fed" + AP + "s Target Range and Interest on Reserves", "Daily, % · " + span, W / 2);
+    titles(top, "SOFR Inside the Fed" + AP + "s Range", "Daily, % · " + span, W / 2);
     var sOn = series(XB.on), sIo = series(XB.iorb), s30 = P.map(function (p) { return [tOf(p.date), p.v]; }), sLo = series(XB.lo), vals2 = [];
     sOn.concat(sIo, s30, sLo).forEach(function (q) { vals2.push(q[1]); });
     XB.up.k.forEach(function (d) { var t = tOf(d); if (t >= t0 && t <= t1) vals2.push(XB.up.o[d]); });
@@ -1662,7 +1662,7 @@ window.printPdf = function (jsPDF, fonts) {
     var RPn = PN && RP.filter(function (x) { return x.k === PN.k; })[0];
     if (RPn) plain(F3, RPn, (64 + CR) / 2, CR - 64);
     keyColumn(top, "For a Warehouse Line", RP, PN && PN.k, false, "Gold dashed = IORB, the Fed's rate on reserves; blue = SOFR; orange = costliest borrowers; gray dotted = month-end. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.");
-    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; Month-end blip for one-day spikes at month-ends; otherwise by the 20-day average: above 0 tight, -5 to 0 normal, below -5 cash everywhere. Before Jul 29, 2021 the Fed's rate on reserves was IOER (spliced in as IORB).");
+    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; otherwise by the 20-day average (month-end pops are normal): above 0 tight, -5 to 0 normal, below -5 cash everywhere. Before Jul 29, 2021 the Fed's rate on reserves was IOER (spliced in as IORB).");
 
     // 4. How much excess liquidity is left
     doc.addPage([W, H], "landscape"); pg++;
@@ -1849,8 +1849,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
   </div>
 
   <div id="repoBox" style="display:none">
-    <div class="h2">Repo stress</div>
-    <div class="sub2" style="color:#FFFFFF;font-size:15px">Is overnight cash cheap or tight?</div>
+    <div class="h2">Is overnight cash cheap or tight?</div>
     <div class="note" style="margin:2px 0 4px">Above zero, cash is getting scarce, and your banks get pickier about lending it. (SOFR minus what the Fed pays banks on reserves, IORB, in bps.)</div>
     <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="priceHow">How to read</span><span class="nowTag" id="priceNow" style="margin-left:0"></span></div>
     <div class="nowTag" id="regimeNow" style="margin:2px 0 2px;color:#E5E5EA;font-weight:600"></div>
@@ -1858,7 +1857,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <div class="cw"><svg class="xc" id="c3"></svg><div class="xt" id="t3"></div></div>
     <div class="legend" id="lg3" style="margin-top:6px"></div>
     <div class="xp" id="n3"></div>
-    <div class="sub2" style="color:#FFFFFF;font-size:15px">How much excess liquidity is left?</div>
+    <div class="h2">How much excess liquidity is left?</div>
     <div class="note" style="margin:2px 0 4px">No excess liquidity = potential for whiplash in overnight rates and your banks’ appetite.</div>
     <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="cashHow">How to read</span><span class="nowTag" id="cashNow" style="margin-left:0"></span></div>
     <div class="ro" id="ro4"></div>
@@ -2583,17 +2582,11 @@ var RP = [
     you: "Banks have idle cash and want your balances: more room on your lines, softer margins, easy over-limits.",
     s: "Banks want your balances; softer terms" },
   { k: "bal", n: "Normal", b: [-1, 0, -1, 0, 1, 0, -1], o: [3, 3, 6, 3, 3, 3, 3], q: 2,
-    see: "Blue rides the gold IORB line; orange a little above it.",
-    what: "Cash supply matches demand, so lending it out overnight pays about what the Fed pays.",
+    see: "Blue rides the gold IORB line; orange a little above it, popping for a day at month-ends (gray dotted).",
+    what: "Cash supply matches demand, so lending it out overnight pays about what the Fed pays. Brief pops around month-ends, biggest at quarter- and year-end, are part of normal.",
     why: "Reserves are where the Fed aims to keep them (“ample”): enough that everyday swings don" + Q + "t move rates.",
-    you: "Your cost is SOFR plus your margin, and it moves only when the Fed moves rates.",
+    you: "Your cost is SOFR plus your margin, and it moves only when the Fed moves rates. Month-ends still bring pay-down requests and tight over-limits as your closings peak.",
     s: "Cost = SOFR + margin; moves with the Fed" },
-  { k: "cal", n: "Month-end blip", b: [0, 0, 1, 6, 0, 0, 0], o: [3, 3, 4, 18, 4, 3, 3], q: 3,
-    see: "Orange (sometimes blue too) pops at the gray dotted month-end, then settles in a day or two.",
-    what: "Overnight rates pop for a day or two around a month-end, most at quarter- and year-end, then settle.",
-    why: "Banks shrink their balance sheets for the month-end snapshot, and Treasury settlements pull cash out the same days, so lenders step back right when borrowers need more.",
-    you: "Daily-SOFR lines tick up for a day; Term SOFR doesn" + Q + "t notice. The real effect: pay-down requests and tight over-limits right as your month-end closings peak.",
-    s: "A day or two; pay-down pressure at month-end" },
   { k: "scarce", n: "Cash getting tight", b: [4, 5, 5, 6, 5, 6, 6], o: [12, 13, 14, 13, 15, 14, 15],
     see: "Blue stays a few bps above the gold IORB line for weeks; orange higher still.",
     what: "Overnight cash costs more than the Fed pays banks, for weeks, not just a day.",
@@ -2689,19 +2682,16 @@ function bizToMonthEnd(d) {
 // the price of cash today (top chart; rules shown in its sheet)
 function priceNow() {
   if (!XB.on || !XB.iorb || !XB.on.k.length || !XB.iorb.k.length) return null;
-  var ks = XB.on.k.slice(-20), sp = [], d99 = {};
-  ks.forEach(function (d) { var i = iorbOn(d); if (i != null) sp.push({ d: d, v: (XB.on.o[d] - i) * 100 }); var p = XB.p99 && XB.p99.o[d]; if (p != null && i != null) d99[d] = (p - i) * 100; });
+  var ks = XB.on.k.slice(-20), sp = [];
+  ks.forEach(function (d) { var i = iorbOn(d); if (i != null) sp.push({ d: d, v: (XB.on.o[d] - i) * 100 }); });
   if (sp.length < 5) return null;
   var last = sp[sp.length - 1].d, avg = sp.reduce(function (t, q) { return t + q.v; }, 0) / sp.length, wk = Math.round(sp.length / 5), l10 = sp.slice(-10);
   var bp = function (v) { return Math.abs(Math.round(v)) + " bps"; };
   var hot = l10.filter(function (q) { return q.v >= 10; });
   var offCal = l10.filter(function (q) { return q.v >= 15 && bizToMonthEnd(q.d) > 2; });
   var top = function (arr) { var b = null; arr.forEach(function (q) { if (!b || q.v > b.v) b = q; }); return b; };
-  var blip = null;
-  l10.forEach(function (q) { if (bizToMonthEnd(q.d) <= 2) { var o = d99[q.d]; var sz = Math.max(q.v >= 10 ? q.v : -99, o != null && o >= 15 ? o : -99); if (sz > -99 && (!blip || sz > blip.v)) blip = { d: q.d, v: sz, o: q.v < 10 }; } });
   var r, why;
   if (hot.length >= 3 || offCal.length) { var h = top(offCal.length ? offCal : hot); r = "squeeze"; why = "overnight cash ran " + bp(h.v) + " over what the Fed pays banks, " + (hot.length >= 3 ? hot.length + " of the last 10 days" : "on " + mShort(h.d) + ", away from any month-end"); }
-  else if (blip) { r = "cal"; why = (blip.o ? "the costliest borrowers paid " : "overnight cash hit ") + bp(blip.v) + " over the Fed" + Q + "s rate around the " + mShort(blip.d) + " month-end, then settled"; }
   else if (avg > 0) { r = "scarce"; why = "overnight cash cost " + bp(avg) + " more than the Fed pays banks, on average over the last " + wk + " weeks"; }
   else if (avg >= -5) { r = "bal"; why = "overnight cash cost about what the Fed pays banks (" + bpsS(avg) + " on average over the last " + wk + " weeks)"; }
   else { r = "glut"; why = "overnight cash cost " + bp(avg) + " less than the Fed pays banks, on average over the last " + wk + " weeks"; }
@@ -2762,7 +2752,7 @@ function openPriceHow() {
     })() +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
     '<div class="sub2"><b>$ scale.</b> ' + xEsc(RP_DOLLARS) + "</div>" +
-    '<div class="sub2">How today is tagged (SOFR minus IORB, last 20 business days): Cash crunch if it was +10 bps or more on 3+ of the last 10 days, or +15 or more on a day not within 2 business days of a month-end; else Month-end blip if it hit +10 (or the 99th percentile +15) within 2 business days of a month-end in the last 10 days; else Cash getting tight if it averaged above 0, Normal from −5 to 0, Cash everywhere below −5 (the same lines as the Fed-regime label: Abundant, Ample, edging toward scarce). Glyphs are schematic, not data.</div>');
+    '<div class="sub2">How today is tagged (SOFR minus IORB, last 20 business days): Cash crunch if it was +10 bps or more on 3+ of the last 10 days, or +15 or more on a day not within 2 business days of a month-end; else, by the 20-day average (one-day month-end pops count as normal): Cash getting tight if it averaged above 0, Normal from −5 to 0, Cash everywhere below −5 (the same lines as the Fed-regime label: Abundant, Ample, edging toward scarce). Glyphs are schematic, not data.</div>');
 }
 function openCashHow() {
   var N0 = cashNow();

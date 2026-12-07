@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "cff833c1",
+   "hash": "b7cecbe9",
    "notes": [
+    {
+     "d": "2026-12-07",
+     "t": "The repo charts are titled by their questions (\"Is overnight cash cheap or tight?\"), and the PDF uses the app's titles. Month-end blip is gone from the key: month-end pops now count as Normal, so the tag stops flipping every month-end."
+    },
     {
      "d": "2026-12-07",
      "t": "Plainer explanations under each repo chart (what it shows, today, what it means for your lines), a new Why-it-happens line in the glyph keys, and slides 3-4 of the PDF explain themselves too. \"Slack\" is now \"excess liquidity\", and \"Fed adding cash back\" is now \"Reserves refilling\" since the Treasury can refill reserves too."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-07",
      "t": "The overnight-cash chart no longer gets flattened by the September 2019 blowup: the axis stops around +60 bps and the spike is drawn as an arrow with its date and peak values (app and PDF)."
-    },
-    {
-     "d": "2026-12-07",
-     "t": "Adds a Max range back to SOFR's start in April 2018, with the Fed's old reserve rate (IOER) spliced in before mid-2021 so the September 2019 cash crunch shows. The overnight-cash tag and the Fed-regime label now use the same cutoffs, so they can't disagree."
     }
    ]
   },
