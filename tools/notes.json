@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-06",
+   "t": "IORB is now a gold dashed line, labeled, in every repo glyph and on the price-of-cash chart (app and PDF), matching the Fed's-range chart, so it's clear what blue is being compared with."
+  },
+  {
+   "d": "2026-12-06",
    "t": "Repo stress: each chart now has its own How to read key and Now tag, and the PDF gives each its own slide. Spare cash has three states (Cushion left, Refilling, No cushion), Cash crunch needs several hot days instead of one, and one-day month-end spikes read as a Month-end blip."
   },
   {

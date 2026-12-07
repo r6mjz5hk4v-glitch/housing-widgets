@@ -1594,11 +1594,13 @@ window.printPdf = function (jsPDF, fonts) {
         doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setLineWidth(1.4); doc.line(gx, gy + gh * tea[0], gx + gw / 2, gy + gh * tea[1]); doc.line(gx + gw / 2, gy + gh * tea[1], gx + gw, gy + gh * tea[2]);
       } else {
         var Yk = function (v) { return gy + 1 + (42 - v) / 58 * (gh - 2); }, Xk = function (i) { return gx + i * gw / 6; };
-        doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, Yk(0), gx + gw, Yk(0));
+        doc.setDrawColor(CGOLD[0], CGOLD[1], CGOLD[2]); doc.setLineWidth(1); doc.setLineDashPattern([2.5, 1.5], 0); doc.line(gx, Yk(0), gx + gw, Yk(0));
+        doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.5); doc.setLineDashPattern([1, 1.5], 0);
         if (Pt.q != null) doc.line(Xk(Pt.q), gy, Xk(Pt.q), gy + gh);
         doc.setLineDashPattern([], 0);
         doc.setDrawColor(CORNG[0], CORNG[1], CORNG[2]); doc.setLineWidth(0.9); for (var i5 = 1; i5 < 7; i5++) doc.line(Xk(i5 - 1), Yk(Pt.o[i5 - 1]), Xk(i5), Yk(Pt.o[i5]));
         doc.setDrawColor(CCYAN[0], CCYAN[1], CCYAN[2]); doc.setLineWidth(1.5); for (var i6 = 1; i6 < 7; i6++) doc.line(Xk(i6 - 1), Yk(Pt.b[i6 - 1]), Xk(i6), Yk(Pt.b[i6]));
+        font(true, 5.6, CGOLD); doc.text("IORB", gx + gw, Yk(0) + (Pt.b[6] < -5 ? -1.5 : 5.5), { align: "right" });
       }
       font(true, 9, on ? [150, 110, 0] : INK); doc.text(Pt.n + (on ? "  (now)" : ""), gx + gw + 8, ky + 8);
       font(false, 7.6, INK); doc.text(doc.splitTextToSize(Pt.s, kw - gw - 10).slice(0, 2), gx + gw + 8, ky + 18);
@@ -1631,15 +1633,16 @@ window.printPdf = function (jsPDF, fonts) {
       if (longV) { if (!isQ) continue; doc.setDrawColor(150, 150, 155); doc.setLineWidth(1); doc.line(F3.X(tq), F3.B - 4, F3.X(tq), F3.B); }
       else { doc.setDrawColor(isQ ? 170 : 205, isQ ? 170 : 205, isQ ? 175 : 210); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 2.5], 0); doc.line(F3.X(tq), F3.T, F3.X(tq), F3.B); doc.setLineDashPattern([], 0); }
     }
-    font(true, 7.5, GRY); doc.text("= IORB", F3.L - 6, F3.Y(0) + 10, { align: "right" });
+    doc.setDrawColor(CGOLD[0], CGOLD[1], CGOLD[2]); doc.setLineWidth(1.2); doc.setLineDashPattern([4, 3], 0); doc.line(F3.L, F3.Y(0), F3.R, F3.Y(0)); doc.setLineDashPattern([], 0);
+    font(true, 7.5, CGOLD); doc.text("= IORB", F3.L - 6, F3.Y(0) + 10, { align: "right" });
     tline(F3, s99, CORNG, 0.9);
     tline(F3, sSp, CCYAN, 1.8);
     var e3 = [];
     if (s99.length) e3.push({ y: F3.Y(s99[s99.length - 1][1]), t: (s99[s99.length - 1][1] >= 0 ? "+" : "-") + Math.abs(Math.round(s99[s99.length - 1][1])), c: CORNG });
     if (spNow != null) e3.push({ y: F3.Y(spNow), t: (spNow >= 0 ? "+" : "-") + Math.abs(Math.round(spNow)), c: CCYAN });
     endLabels(F3, e3, 6);
-    legend(F3, [{ t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th percentile - IORB (costliest borrowers)", c: CORNG, lw: 0.9 }], (64 + CR) / 2);
-    keyColumn(top, "For a Warehouse Line", RP, PN && PN.k, false, "Dashed = IORB, the Fed's rate on reserves; blue = SOFR; orange = costliest borrowers; dotted = month-end. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.");
+    legend(F3, [{ t: "IORB (zero)", c: CGOLD, lw: 1.2, dash: [4, 3] }, { t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th percentile - IORB (costliest borrowers)", c: CORNG, lw: 0.9 }], (64 + CR) / 2);
+    keyColumn(top, "For a Warehouse Line", RP, PN && PN.k, false, "Gold dashed = IORB, the Fed's rate on reserves; blue = SOFR; orange = costliest borrowers; gray dotted = month-end. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.");
     banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; Month-end blip for one-day spikes at month-ends; otherwise by the 20-day average: above +1 tight, -3 to +1 normal, below -3 cash everywhere.");
 
     // 4. Spare cash left
@@ -2392,8 +2395,9 @@ function dchart(id, spec) {
     var sr = niceStep(SR.hi - SR.lo, 4);
     for (var g2 = 0; g2 <= SR.hi + 1e-9; g2 += sr) s += '<text x="' + (w - m.r + 6) + '" y="' + (YR(g2) + 4).toFixed(1) + '" fill="' + spec.colorR + '" font-size="11">' + spec.fmtR(g2) + "</text>";
   }
-  // the zero line's name sits in the axis column, beside its 0
-  if (spec.zero) s += '<text x="' + (w - m.r + 6) + '" y="' + (Y2(0) + 15).toFixed(1) + '" fill="#98989F" font-size="9" font-weight="700">= ' + spec.zero + "</text>";
+  // the zero line's name sits in the axis column, beside its 0 (gold when it is IORB)
+  if (spec.zeroColor) s += '<line x1="' + m.l + '" x2="' + (w - m.r) + '" y1="' + Y2(0).toFixed(1) + '" y2="' + Y2(0).toFixed(1) + '" stroke="' + spec.zeroColor + '" stroke-width="1.3" stroke-dasharray="5 3"/>';
+  if (spec.zero) s += '<text x="' + (w - m.r + 6) + '" y="' + (Y2(0) + 15).toFixed(1) + '" fill="' + (spec.zeroColor || "#98989F") + '" font-size="9" font-weight="700">= ' + spec.zero + "</text>";
   // quarter-ends, where repo pressure tends to show
   // quarter-ends: full-height dotted lines up to a year of history; beyond that, small marks on the date axis
   var longView = b - a > 400 * DAY;
@@ -2438,7 +2442,7 @@ function rangeSpec() {
 }
 function iorbOn(d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; }
 function repoSpec() {
-  return { fmt: function (v) { return String(Math.round(v)); }, minSpan: 10, zero: "IORB", qEnds: true, lines: [
+  return { fmt: function (v) { return String(Math.round(v)); }, minSpan: 10, zero: "IORB", zeroColor: GOLDC, qEnds: true, lines: [
     { k: "p99", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: ORNG, w: 1, label: "99th percentile − IORB", endFmt: bpsS },
     { k: "on", f: function (d, v) { var i = iorbOn(d); return i == null ? null : (v - i) * 100; }, color: CYAN, w: 1.8, label: "SOFR − IORB", endFmt: bpsS },
   ] };
@@ -2462,7 +2466,7 @@ function renderXCharts() {
   DG.c2 = dchart("2", rangeSpec());
   el("lg2").innerHTML = legendHtml(rangeSpec(), '<span><i style="background:#5E5CE6;opacity:0.5;height:8px"></i>Fed' + String.fromCharCode(8217) + "s target range</span>");
   DG.c3 = dchart("3", repoSpec());
-  el("lg3").innerHTML = legendHtml(repoSpec(), '<span><i style="background:repeating-linear-gradient(180deg,rgba(255,255,255,0.55) 0 2px,transparent 2px 4px);width:2px;height:12px;border-radius:0"></i>quarter-ends</span>');
+  el("lg3").innerHTML = legendHtml(repoSpec(), '<span><i style="background:repeating-linear-gradient(90deg,' + GOLDC + ' 0 5px,transparent 5px 8px)"></i>IORB (zero)</span>' + '<span><i style="background:repeating-linear-gradient(180deg,rgba(255,255,255,0.55) 0 2px,transparent 2px 4px);width:2px;height:12px;border-radius:0"></i>quarter-ends</span>');
   DG.c4 = dchart("4", liqSpec());
   el("lg4").innerHTML = legendHtml(liqSpec());
   xReadouts(null);
@@ -2502,27 +2506,27 @@ function xReadouts(d) {
 var Q = String.fromCharCode(8217);
 var RP = [
   { k: "glut", n: "Cash everywhere", w: "2021–22", b: [-12, -12, -13, -12, -12, -13, -12], o: [-4, -3, -4, -3, -4, -3, -3],
-    see: "Blue sits well under the dashed IORB line, flat.",
+    see: "Blue sits well under the gold IORB line, flat.",
     what: "More cash than safe places to put it: repo pays lenders less than the Fed does.",
     you: "Banks have idle cash and want your balances: more capacity, softer margins, easy over-limits.",
     s: "Banks want your balances; softer terms" },
   { k: "bal", n: "Normal", b: [-1, 0, -1, 0, 1, 0, -1], o: [3, 3, 6, 3, 3, 3, 3], q: 2,
-    see: "Blue rides the dashed IORB line; orange a little above it.",
+    see: "Blue rides the gold IORB line; orange a little above it.",
     what: "Cash supply matches demand. Lending it out pays about what the Fed pays.",
     you: "Your cost is SOFR + margin and moves only with the Fed" + Q + "s rate.",
     s: "Cost = SOFR + margin; moves with the Fed" },
   { k: "cal", n: "Month-end blip", b: [0, 0, 1, 6, 0, 0, 0], o: [3, 3, 4, 18, 4, 3, 3], q: 3,
-    see: "Orange (sometimes blue too) pops at the dotted month-end, then settles in a day or two.",
+    see: "Orange (sometimes blue too) pops at the gray dotted month-end, then settles in a day or two.",
     what: "Around each month-end, most at quarter- and year-end, banks shrink their balance sheets and Treasury settlements pull cash out, so overnight rates pop for a day.",
     you: "Daily-SOFR lines tick up for a day; Term SOFR doesn" + Q + "t notice. The real effect: pay-down requests and tight over-limits right as your month-end closings peak.",
     s: "A day or two; pay-down pressure at month-end" },
   { k: "scarce", n: "Cash getting tight", b: [4, 5, 5, 6, 5, 6, 6], o: [12, 13, 14, 13, 15, 14, 15],
-    see: "Blue stays a few bps above the dashed IORB line for weeks; orange higher still.",
+    see: "Blue stays a few bps above the gold IORB line for weeks; orange higher still.",
     what: "Reserves are thinning: a bank earns more lending cash out overnight than parking it at the Fed.",
     you: "Your line now competes with repo for the bank" + Q + "s cash. Expect firmer margins, non-use fees and haircuts at renewal, and less room for pipeline surges.",
     s: "Your line competes with repo; firmer renewals" },
   { k: "squeeze", n: "Cash crunch", w: "Sep 2019 (SOFR hit 5.25% vs about 2.2%), fall 2025", b: [3, 12, 18, 22, 15, 12, 5], o: [10, 25, 30, 40, 28, 22, 12],
-    see: "Blue and orange both high above the dashed line, several days in a row.",
+    see: "Blue and orange both high above the gold IORB line, several days in a row.",
     what: "Too many borrowers, too few lenders on the same days, so overnight rates jump.",
     you: "Daily-SOFR lines cost more for those days; banks get stingy with room.",
     s: "Overnight rates spike for days; banks pull back" },
@@ -2559,12 +2563,12 @@ function rpGlyph(P, w, h, labels) {
     return s + "</svg>";
   }
   var Yg = function (v) { return 3 + (42 - v) / 58 * (h - 6); }, Xg = function (i) { return 3 + i * (w - 6) / 6; };
-  s += '<line x1="0" x2="' + w + '" y1="' + Yg(0).toFixed(1) + '" y2="' + Yg(0).toFixed(1) + '" stroke="#8E8E93" stroke-dasharray="2 2"/>';
+  s += '<line x1="0" x2="' + w + '" y1="' + Yg(0).toFixed(1) + '" y2="' + Yg(0).toFixed(1) + '" stroke="' + GOLDC + '" stroke-width="1.4" stroke-dasharray="4 2"/>';
   if (P.q != null) s += '<line x1="' + Xg(P.q) + '" x2="' + Xg(P.q) + '" y1="0" y2="' + h + '" stroke="#FFFFFF" stroke-opacity="0.35" stroke-dasharray="2 2"/>';
   var line = function (arr, c, sw) { return '<path d="' + arr.map(function (v, i) { return (i ? "L" : "M") + Xg(i).toFixed(1) + "," + Yg(v).toFixed(1); }).join("") + '" fill="none" stroke="' + c + '" stroke-width="' + sw + '" stroke-linejoin="round"/>'; };
   s += line(P.o, ORNG, 1.4) + line(P.b, CYAN, 2.2);
   if (labels) {
-    s += '<text x="' + (w - 1) + '" y="' + (Yg(0) + (P.b[6] < -5 ? -3 : 9)).toFixed(1) + '" fill="#8E8E93" font-size="8" text-anchor="end">IORB</text>';
+    s += '<text x="' + (w - 1) + '" y="' + (Yg(0) + (P.b[6] < -5 ? -3 : 10)).toFixed(1) + '" fill="' + GOLDC + '" font-size="9" font-weight="700" text-anchor="end">IORB</text>';
     if (P.q != null) s += '<text x="' + (Xg(P.q) + 2) + '" y="8" fill="#AEAEB2" font-size="8">M-end</text>';
   }
   return s + "</svg>";
@@ -2622,8 +2626,8 @@ function openSheet(html) { el("howSheet").innerHTML = html + '<div class="done" 
 function openPriceHow() {
   var N0 = priceNow();
   openSheet('<h3>The price of cash</h3>' +
-    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why) + ".</div>" : "") +
-    '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> Each is a cartoon of a few weeks of the chart. The dashed line is <b style="color:#FFFFFF">IORB</b>, what the Fed pays banks on cash parked there: the bank' + Q + 's do-nothing rate. <b style="color:' + CYAN + '">Blue</b> is overnight SOFR, what borrowing cash overnight costs, and the base your warehouse lines float over. <b style="color:' + ORNG + '">Orange</b> is what the day' + Q + 's costliest borrowers paid; it moves first. The dotted line is a month-end. What matters is where blue sits against the dashed line: under it, cash is easy; on it, normal; above it, scarce.</div>' +
+    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why.charAt(0).toUpperCase() + N0.why.slice(1)) + ".</div>" : "") +
+    '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> Each is a cartoon of a few weeks of the chart. The <b style="color:' + GOLDC + '">gold dashed line is IORB</b>, what the Fed pays banks on cash parked there: the bank' + Q + 's do-nothing rate. <b style="color:' + CYAN + '">Blue</b> is overnight SOFR, what borrowing cash overnight costs, and the base your warehouse lines float over. <b style="color:' + ORNG + '">Orange</b> is what the day' + Q + 's costliest borrowers paid; it moves first. The gray dotted vertical line is a month-end. What matters is where blue sits against the gold line: under it, cash is easy; on it, normal; above it, scarce.</div>' +
     RP.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
     '<div class="sub2"><b>$ scale.</b> ' + xEsc(RP_DOLLARS) + "</div>" +
@@ -2632,7 +2636,7 @@ function openPriceHow() {
 function openCashHow() {
   var N0 = cashNow();
   openSheet('<h3>Spare cash left</h3>' +
-    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why) + ".</div>" : "") +
+    (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why.charAt(0).toUpperCase() + N0.why.slice(1)) + ".</div>" : "") +
     '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> <b style="color:' + PURP + '">Purple</b> is bank reserves, the cash banks keep at the Fed and lend from. <b style="color:' + TEALC + '">Teal</b> is the Fed' + Q + 's reverse repo facility: a spare tank where money funds parked cash they had no other use for. The dashed line is $0. While the spare tank holds money, it absorbs the days when cash gets pulled out of the system; once it' + Q + 's empty, those days hit reserves, and repo rates, directly.</div>' +
     RPC.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
