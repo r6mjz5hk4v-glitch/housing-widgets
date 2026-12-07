@@ -325,6 +325,8 @@ const DAYS_BACK = 30; // home-screen window: sparkline, dashed line and change a
 // Detail view: up to 5 years shown, plus enough lookback that the 63-day
 // moving average is fully formed at the left edge of the 5Y chart.
 const DETAIL_DAYS_BACK = 5 * 365 + 100;
+// the full view reaches back to SOFR's start (the NY Fed began publishing it April 2, 2018)
+const HISTORY_START = "2018-04-01";
 
 // Detail chart: the vertical axis is never shorter than this many bps,
 // so small wiggles look small. Raise it for a calmer chart, lower it to zoom in.
@@ -483,7 +485,7 @@ function recent(pts) {
 // ---------- Data (with offline fallback) ----------
 async function getData() {
   return withCache(CACHE_FILE, async () => {
-    const s = await fred("SOFR30DAYAVG", daysAgo(DETAIL_DAYS_BACK));
+    const s = await fred("SOFR30DAYAVG", HISTORY_START);
     const pts = s.map((o) => ({ date: o.date, v: o.value })); // percent
     if (!pts.length) throw new Error("No SOFR data from FRED");
     return { pts };
@@ -1374,7 +1376,7 @@ window.printPdf = function (jsPDF, fonts) {
   var custom = !document.querySelector("#seg button.on");
   var period = !endsNow ? "From " + longDate(first.date) + " to " + longDate(last.date)
     : custom ? "Over the Period Shown"
-    : days <= 10 ? "Over the Past Week" : days <= 45 ? "Over the Past Month" : days <= 120 ? "Over the Past 3 Months" : days <= 240 ? "Over the Past 6 Months" : days <= 500 ? "Over the Past Year" : "Over the Past 5 Years";
+    : days <= 10 ? "Over the Past Week" : days <= 45 ? "Over the Past Month" : days <= 120 ? "Over the Past 3 Months" : days <= 240 ? "Over the Past 6 Months" : days <= 500 ? "Over the Past Year" : days <= 1900 ? "Over the Past 5 Years" : "Since " + longDate(first.date).slice(-4);
   var span = longDate(first.date) + " to " + longDate(last.date);
   var t0 = tOf(first.date), t1 = tOf(last.date);
   var hasX = !!(X && XB.on && XB.on.k.length);
@@ -1575,7 +1577,7 @@ window.printPdf = function (jsPDF, fonts) {
     e2.push({ y: F2.Y(lastV), t: lastV.toFixed(2) + "%", c: INK });
     endLabels(F2, e2, 8);
     legend(F2, [{ t: "Fed" + AP + "s target range", fill: [220, 220, 248] }, { t: "IORB", c: CGOLD, lw: 1.4, dash: [4, 3] }, { t: "Overnight SOFR", c: CCYAN, lw: 1 }, { t: "30-day average", c: INK, lw: 2.2 }], W / 2);
-    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR30DAYAVG) and Board of Governors (target range DFEDTARL/DFEDTARU, interest on reserve balances IORB), via FRED. IORB is what the Fed pays banks on reserves; overnight SOFR above it means repo cash is scarce enough that lending it beats parking it at the Fed.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR, SOFR30DAYAVG) and Board of Governors (target range DFEDTARL/DFEDTARU, interest on reserve balances IORB; before Jul 29, 2021, IOER), via FRED. IORB is what the Fed pays banks on reserves; overnight SOFR above it means repo cash is scarce enough that lending it beats parking it at the Fed.");
   }
 
   // ---- 3 and 4. Repo stress, one slide per chart, each with its own glyph key ----
@@ -1620,7 +1622,7 @@ window.printPdf = function (jsPDF, fonts) {
     var hl3 = PN ? "Overnight Cash: " + PN.n + (RG ? " (Fed Regime: " + RG.n + ")" : "") + ". " + PN.why.charAt(0).toUpperCase() + PN.why.slice(1) : spNow != null ? "Overnight Cash Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " What the Fed Pays Banks" : "The Price of Cash";
     font(true, 16, INK);
     if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "Overnight Cash: " + PN.n + (RG ? " (Fed Regime: " + RG.n + ")" : "");
-    top = headline(hl3);
+    top = headline(hl3.split(String.fromCharCode(8722)).join("-"));
     titles(top, "Is Overnight Cash Cheap or Tight?", "Above zero, cash is getting scarce, and your banks get pickier about lending it.", (64 + CR) / 2);
     var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
     var F3 = tframe(top, 64, CR, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
@@ -1642,12 +1644,12 @@ window.printPdf = function (jsPDF, fonts) {
     endLabels(F3, e3, 6);
     legend(F3, [{ t: "IORB, what the Fed pays banks (zero)", c: CGOLD, lw: 1.2, dash: [4, 3] }, { t: "SOFR - IORB, bps", c: CCYAN, lw: 1.8 }, { t: "Costliest borrowers - IORB", c: CORNG, lw: 0.9 }], (64 + CR) / 2);
     keyColumn(top, "For a Warehouse Line", RP, PN && PN.k, false, "Gold dashed = IORB, the Fed's rate on reserves; blue = SOFR; orange = costliest borrowers; gray dotted = month-end. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.");
-    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; Month-end blip for one-day spikes at month-ends; otherwise by the 20-day average: above +1 tight, -3 to +1 normal, below -3 cash everywhere.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; Month-end blip for one-day spikes at month-ends; otherwise by the 20-day average: above 0 tight, -5 to 0 normal, below -5 cash everywhere. Before Jul 29, 2021 the Fed's rate on reserves was IOER (spliced in as IORB).");
 
     // 4. How much liquidity slack is left
     doc.addPage([W, H], "landscape"); pg++;
     var hl4 = CN ? "Liquidity Slack: " + CN.n + ". " + CN.why.charAt(0).toUpperCase() + CN.why.slice(1) : "Liquidity Slack";
-    top = headline(hl4);
+    top = headline(hl4.split(String.fromCharCode(8722)).join("-"));
     titles(top, "How Much Liquidity Slack Is Left?", "No slack = potential for whiplash in overnight rates and your banks' appetite.", (64 + CR) / 2);
     var v4 = sRes.map(function (q) { return q[1]; });
     var F4 = tframe(top, 64, CR - 40, t0, t1, scale(v4.length ? v4 : [0, 1], 50), function (v) { return "$" + (v / 1000).toFixed(2) + "T"; });
@@ -1781,6 +1783,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
     <button data-r="6M">6M</button>
     <button data-r="1Y">1Y</button>
     <button data-r="5Y">5Y</button>
+    <button data-r="Max">Max</button>
   </div>
 
   <div class="seg" id="viewSeg" style="display:none; margin-top:-4px">
@@ -1844,7 +1847,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
 var D = __DATA__;
 var GREEN = "#5FC663", RED = "#EB4D3D";
 var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-var DAYS = { "1W": 7, "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "5Y": 1826 };
+var DAYS = { "1W": 7, "1M": 30, "3M": 91, "6M": 182, "1Y": 365, "5Y": 1826, "Max": 99999 };
 // No moving averages on this chart: the 30-day average is already an average
 var MAS = [];
 var UNIT_SUFFIX = D.unit === "%" ? "%" : " " + D.unit;
@@ -2262,6 +2265,12 @@ function buildX() {
   XB = {};
   if (!X || !X.ser) { DEC = []; return; }
   ["on", "p99", "effr", "iorb", "lo", "up", "rrp", "res"].forEach(function (k) { var o = byOf(X.ser[k]); XB[k] = { o: o, k: sortedKeys(o) }; });
+  // before July 29, 2021 the Fed's rate on reserves was IOER: splice it in under IORB
+  if (X.ser.ioer && X.ser.ioer.length) {
+    var first = XB.iorb.k.length ? XB.iorb.k[0] : "9999";
+    X.ser.ioer.forEach(function (q) { if (q[0] < first) XB.iorb.o[q[0]] = q[1]; });
+    XB.iorb.k = sortedKeys(XB.iorb.o);
+  }
   // FOMC decisions: each meeting on the Fed's calendar, plus any move in the target range
   // (moves come from the range itself, so years the calendar page no longer lists still show)
   var up = XB.up, moves = [];
@@ -2624,8 +2633,8 @@ function priceNow() {
   var r, why;
   if (hot.length >= 3 || offCal.length) { var h = top(offCal.length ? offCal : hot); r = "squeeze"; why = "overnight cash ran " + bp(h.v) + " over what the Fed pays banks, " + (hot.length >= 3 ? hot.length + " of the last 10 days" : "on " + mShort(h.d) + ", away from any month-end"); }
   else if (blip) { r = "cal"; why = (blip.o ? "the costliest borrowers paid " : "overnight cash hit ") + bp(blip.v) + " over the Fed" + Q + "s rate around the " + mShort(blip.d) + " month-end, then settled"; }
-  else if (avg > 1) { r = "scarce"; why = "overnight cash cost " + bp(avg) + " more than the Fed pays banks, on average over the last " + wk + " weeks"; }
-  else if (avg >= -3) { r = "bal"; why = "overnight cash cost about what the Fed pays banks (" + bpsS(avg) + " on average over the last " + wk + " weeks)"; }
+  else if (avg > 0) { r = "scarce"; why = "overnight cash cost " + bp(avg) + " more than the Fed pays banks, on average over the last " + wk + " weeks"; }
+  else if (avg >= -5) { r = "bal"; why = "overnight cash cost about what the Fed pays banks (" + bpsS(avg) + " on average over the last " + wk + " weeks)"; }
   else { r = "glut"; why = "overnight cash cost " + bp(avg) + " less than the Fed pays banks, on average over the last " + wk + " weeks"; }
   var P = RP.filter(function (x) { return x.k === r; })[0];
   return { k: r, n: P.n, why: why, day: last };
@@ -2683,7 +2692,7 @@ function openPriceHow() {
     })() +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
     '<div class="sub2"><b>$ scale.</b> ' + xEsc(RP_DOLLARS) + "</div>" +
-    '<div class="sub2">How today is tagged (SOFR minus IORB, last 20 business days): Cash crunch if it was +10 bps or more on 3+ of the last 10 days, or +15 or more on a day not within 2 business days of a month-end; else Month-end blip if it hit +10 (or the 99th percentile +15) within 2 business days of a month-end in the last 10 days; else Cash getting tight if it averaged above +1, Normal from −3 to +1, Cash everywhere below −3. Glyphs are schematic, not data.</div>');
+    '<div class="sub2">How today is tagged (SOFR minus IORB, last 20 business days): Cash crunch if it was +10 bps or more on 3+ of the last 10 days, or +15 or more on a day not within 2 business days of a month-end; else Month-end blip if it hit +10 (or the 99th percentile +15) within 2 business days of a month-end in the last 10 days; else Cash getting tight if it averaged above 0, Normal from −5 to 0, Cash everywhere below −5 (the same lines as the Fed-regime label: Abundant, Ample, edging toward scarce). Glyphs are schematic, not data.</div>');
 }
 function openCashHow() {
   var N0 = cashNow();
@@ -2751,7 +2760,7 @@ function mainExtras(x, y, w, h, m, histW, xf, base, dPath, mainColor) {
     s += '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="#1C1C1E" stroke="' + mainColor + '" stroke-width="2"/>';
     lab(lx, ly, pct(pts[pts.length - 1].v), mainColor);
     lab(ex, ey, pct(lp[1]), PATHC);
-    FUTC.dots.forEach(function (dt) { lab(xf(dt.t), y(dt.v), String.fromCharCode(8217) + dt.y.slice(2) + " " + pct(dt.v), PINK); });
+    if (w - m.r - lx > 70) FUTC.dots.forEach(function (dt) { lab(xf(dt.t), y(dt.v), String.fromCharCode(8217) + dt.y.slice(2) + " " + pct(dt.v), PINK); });
     s += '<text x="' + (w - m.r) + '" y="' + (h - 6) + '" fill="#98989F" font-size="11" text-anchor="end">' + (FUTC.t1 - FUTC.t0 < 75 * DAY ? fmtDate(isoOf(FUTC.t1)) : mYr(isoOf(FUTC.t1))) + "</text>";
   } else {
     s += '<circle cx="' + lx.toFixed(1) + '" cy="' + ly.toFixed(1) + '" r="4.5" fill="#1C1C1E" stroke="' + mainColor + '" stroke-width="2"/>';
@@ -3307,7 +3316,8 @@ async function getPath(ex) {
 }
 
 // ---- FRED series for the range and repo-stress charts, and the Fed's dots
-const EXTRA_SERIES = [["on", "SOFR"], ["p99", "SOFR99"], ["effr", "EFFR"], ["iorb", "IORB"], ["lo", "DFEDTARL"], ["up", "DFEDTARU"], ["rrp", "RRPONTSYD"], ["res", "WRESBAL"]];
+// IOER: what the Fed paid on excess reserves until July 28, 2021, when IORB replaced it
+const EXTRA_SERIES = [["on", "SOFR"], ["p99", "SOFR99"], ["effr", "EFFR"], ["iorb", "IORB"], ["ioer", "IOER"], ["lo", "DFEDTARL"], ["up", "DFEDTARU"], ["rrp", "RRPONTSYD"], ["res", "WRESBAL"]];
 async function fredPairs(id, start) {
   const j = await fredJSON(`https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${FRED_KEY}&file_type=json&observation_start=${start}`);
   if (!j || !j.observations) throw new Error(`FRED: ${(j && j.error_message) || "no data"} for ${id}`);
@@ -3328,7 +3338,7 @@ async function getDots() {
   return out.slice(-5);
 }
 async function refreshExtras(force) {
-  const ex = extraRead(), start = daysAgo(DETAIL_DAYS_BACK);
+  const ex = extraRead(), start = HISTORY_START;
   ex.ser = ex.ser || {}; ex.serErr = {};
   for (const [k, id] of EXTRA_SERIES) {
     try { ex.ser[k] = await fredPairs(id, start); } catch (e) { ex.serErr[k] = `${id}: ${errText(e)}`; }

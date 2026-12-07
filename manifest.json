@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "45df876c",
+   "hash": "49cc7527",
    "notes": [
+    {
+     "d": "2026-12-07",
+     "t": "Adds a Max range back to SOFR's start in April 2018, with the Fed's old reserve rate (IOER) spliced in before mid-2021 so the September 2019 cash crunch shows. The overnight-cash tag and the Fed-regime label now use the same cutoffs, so they can't disagree."
+    },
     {
      "d": "2026-12-07",
      "t": "Adds the Fed's own words: a \"Fed regime\" label (Abundant, Ample, Ample edging toward scarce, Scarce) under the overnight-cash chart and in its PDF headline, with an explanation in the How to read sheet."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-07",
      "t": "Repo charts reworded: \"Is overnight cash cheap or tight?\" and \"How much liquidity slack is left?\", each with a one-line why-it-matters. Reverse repo is now labeled as liquidity slack (money funds' cash parked at the Fed), and the patterns say slack instead of tank or cushion."
-    },
-    {
-     "d": "2026-12-06",
-     "t": "The spare-cash key now covers the whole 5-year story with six patterns (Tank filling, Cushion left, Tank absorbing the drain, Both draining, No cushion, Refilling), each with when it was seen, and the Now tag picks among them."
     }
    ]
   },
