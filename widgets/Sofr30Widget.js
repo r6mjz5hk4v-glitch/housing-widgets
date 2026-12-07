@@ -1599,7 +1599,12 @@ window.printPdf = function (jsPDF, fonts) {
       if (isCash) {
         doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.5); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, gy + gh, gx + gw, gy + gh); doc.setLineDashPattern([], 0);
         var gpl = function (arr, c, lw) { doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(lw); for (var j = 1; j < 7; j++) doc.line(gx + (j - 1) * gw / 6, gy + arr[j - 1] * gh, gx + j * gw / 6, gy + arr[j] * gh); };
-        gpl(Pt.tea, CTEAL, 1.4); gpl(Pt.pur, CPURP, 1.6);
+        gpl(Pt.tea, CTEAL, 1.6);
+        if (Pt.arrow) {
+          var ar = function (x, y, dx, dy) { doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setFillColor(CPURP[0], CPURP[1], CPURP[2]); doc.setLineWidth(1.1); doc.line(x, y, x + dx, y + dy); var L = Math.sqrt(dx * dx + dy * dy), ux = dx / L, uy = dy / L; doc.triangle(x + dx + ux * 2.5, y + dy + uy * 2.5, x + dx - uy * 2, y + dy + ux * 2, x + dx + uy * 2, y + dy - ux * 2, "F"); };
+          if (Pt.arrow === "u") ar(gx + 4, gy + 13, 0, -8); else { ar(gx + 1, gy + 7, 6, 0); ar(gx + 13, gy + 3, 0, 7); }
+          font(true, 5.8, CPURP); doc.text("reserves", Pt.arrow === "u" ? gx + 10 : gx + 18, gy + 9);
+        }
       } else {
         var Yk = function (v) { return gy + 1 + (42 - v) / 58 * (gh - 2); }, Xk = function (i) { return gx + i * gw / 6; };
         doc.setDrawColor(CGOLD[0], CGOLD[1], CGOLD[2]); doc.setLineWidth(1); doc.setLineDashPattern([2.5, 1.5], 0); doc.line(gx, Yk(0), gx + gw, Yk(0));
@@ -1615,24 +1620,6 @@ window.printPdf = function (jsPDF, fonts) {
       ky += gh + 12;
     });
     font(false, 7, GRY); doc.text(doc.splitTextToSize(foot, kw), kx, ky + 2);
-  }
-  // the excess-liquidity key as a grid: teal rows x purple columns, today's cell outlined
-  function keyGrid(topY, title, items, nowK, foot) {
-    var kx = W - 236, kw = W - 30 - kx, ky = topY + 30, rl = 30, cw = (kw - rl) / 3, ch = 47, gw = 40, gh = 15;
-    font(true, 11, INK); doc.text(title, kx, ky); ky += 13;
-    ["Reserves rising", "Reserves flat", "Reserves falling"].forEach(function (t, c) { font(true, 6.6, CPURP); doc.text(t, kx + rl + c * cw + cw / 2, ky, { align: "center" }); });
-    ky += 5;
-    ["rising", "steady", "falling", "empty"].forEach(function (t, r) { font(true, 6.6, CTEAL); doc.text(["Teal", t], kx, ky + r * ch + 13); });
-    items.forEach(function (Pt) {
-      var r = Pt.g[0], c = Pt.g[1], cx = kx + rl + c * cw, cy = ky + r * ch, on = Pt.k === nowK, gx = cx + (cw - gw) / 2, gy = cy + 4;
-      doc.setDrawColor(225, 225, 230); doc.setLineWidth(0.4); doc.rect(cx, cy, cw, ch, "S");
-      if (on) { doc.setFillColor(253, 246, 222); doc.setDrawColor(201, 162, 39); doc.setLineWidth(1.3); doc.rect(cx + 0.6, cy + 0.6, cw - 1.2, ch - 1.2, "FD"); }
-      doc.setDrawColor(150, 150, 155); doc.setLineWidth(0.4); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, gy + gh, gx + gw, gy + gh); doc.setLineDashPattern([], 0);
-      var gpl = function (arr, col, lw) { doc.setDrawColor(col[0], col[1], col[2]); doc.setLineWidth(lw); for (var j = 1; j < 7; j++) doc.line(gx + (j - 1) * gw / 6, gy + arr[j - 1] * gh, gx + j * gw / 6, gy + arr[j] * gh); };
-      gpl(Pt.tea, CTEAL, 1.2); gpl(Pt.pur, CPURP, 1.4);
-      font(true, 6.4, on ? [150, 110, 0] : INK); doc.text(doc.splitTextToSize(Pt.sn + (on ? " (now)" : ""), cw - 4).slice(0, 2), cx + cw / 2, gy + gh + 8, { align: "center", lineHeightFactor: 1.15 });
-    });
-    font(false, 7, GRY); doc.text(doc.splitTextToSize(foot, kw), kx, ky + 4 * ch + 10);
   }
   if (hasRepo) {
     var io = function (d) { var r = onOrBefore(XB.iorb.o, XB.iorb.k, d); return r ? r.v : null; };
@@ -1702,8 +1689,8 @@ window.printPdf = function (jsPDF, fonts) {
     legend(F4, [{ t: "Bank reserves, $T (left)", c: CPURP, lw: 2 }, { t: "Excess liquidity: money funds' cash parked at the Fed (reverse repo), $B (right)", c: CTEAL, lw: 1.6 }], (64 + CR) / 2);
     var RCn = CN && RPC.filter(function (x) { return x.k === CN.k; })[0];
     if (RCn) plain(F4, RCn, (64 + CR) / 2, CR - 64);
-    keyGrid(top, "For a Warehouse Line", RPC, CN && CN.k, "Teal = excess liquidity, money funds' cash parked at the Fed (reverse repo); purple = bank reserves; dashed = $0. Different scales: read direction, not which line is on top. 4-week averages vs 3 months earlier; $50B = a real move; teal under $50B = empty.");
-    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag on 4-week averages vs 3 months earlier ($50B = a real move): excess liquidity (reverse repo) is empty under $50B, otherwise rising, steady or falling; reserves are rising, flat or falling; each pair is one cell of the grid.");
+    keyColumn(top, "For a Warehouse Line", RPC, CN && CN.k, true, "Teal = excess liquidity, money funds' cash parked at the Fed (reverse repo), against $0 (dashed). Purple arrows = which way bank reserves are heading, which matters once teal is empty. On the chart the scales differ: read direction, not which line is on top.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag on 4-week averages vs 3 months earlier ($50B = a real move): excess liquidity (reverse repo) rising, steady or falling picks the pattern; under $50B it is empty, and then Reserves refilling if reserves are up, else No excess liquidity left.");
   }
   return doc;
 };
@@ -2622,92 +2609,50 @@ var RP = [
 // excess liquidity: how bank reserves (purple) and excess liquidity (teal: money funds' cash parked at
 // the Fed, reverse repo) move together. Glyph shapes: 7 points each, 0 = top, 1 = bottom ($0 at 0.94)
 var Z = 0.94;
-// excess-liquidity patterns: one for each pair of teal (excess liquidity: rising, steady, falling,
-// empty) and purple (bank reserves: rising, flat, falling); g = [teal row, purple column]
-var GP = { u: [0.55, 0.5, 0.44, 0.38, 0.32, 0.27, 0.22], f: [0.32, 0.3, 0.33, 0.31, 0.32, 0.3, 0.32], d: [0.15, 0.2, 0.26, 0.32, 0.38, 0.44, 0.5] };
-var GT = { r: [0.8, 0.73, 0.66, 0.6, 0.54, 0.49, 0.45], s: [0.6, 0.61, 0.59, 0.6, 0.61, 0.6, 0.6], f: [0.42, 0.5, 0.58, 0.66, 0.73, 0.8, 0.86], e: [Z, Z, Z, Z, Z, Z, Z] };
+// excess-liquidity patterns, set by teal (excess liquidity: rising, steady, falling, empty); reserves'
+// direction (arrow: "u" up, "fd" flat or falling) matters only once teal is empty
+var GT = { r: [0.75, 0.65, 0.55, 0.45, 0.37, 0.3, 0.25], s: [0.35, 0.36, 0.34, 0.35, 0.36, 0.35, 0.35], f: [0.25, 0.35, 0.47, 0.58, 0.69, 0.8, 0.88], e: [Z, Z, Z, Z, Z, Z, Z] };
 var RPC = [
-  { k: "ru", g: [0, 0], n: "Cash flood", sn: "Cash flood", w: "2021", pur: GP.u, tea: GT.r,
-    see: "Teal and purple both climbing.",
-    what: "The Fed is adding cash faster than it can be used: bank reserves and the idle pile both grow.",
-    why: "The Fed is buying bonds (QE), and there aren" + Q + "t enough Treasury bills for money funds to buy, so the extra cash ends up parked at the Fed.",
-    you: "Peak easy money: banks chase balances, margins are at their softest and room is plentiful.",
-    s: "Peak easy money; banks chase balances" },
-  { k: "rf", g: [0, 1], n: "Excess liquidity building", sn: "Building", pur: GP.f, tea: GT.r,
-    see: "Teal climbing; purple flat.",
-    what: "Money funds are parking more cash at the Fed while bank reserves hold steady.",
-    why: "Too few Treasury bills to buy and private repo paying less than the Fed, so the Fed is the best place for spare cash.",
-    you: "Cash is easy and getting easier: soft terms, plenty of room.",
-    s: "Cash easy and getting easier" },
-  { k: "rd", g: [0, 2], n: "Cash shifting to the Fed", sn: "Shifting to the Fed", w: "2022", pur: GP.d, tea: GT.r,
-    see: "Teal climbing while purple falls.",
-    what: "Cash is moving out of banks and into the Fed" + Q + "s reverse repo: reserves shrink while the idle pile grows.",
-    why: "The Fed is shrinking its balance sheet (QT), and depositors move cash from banks into money funds that pay more; the funds park it at the Fed.",
-    you: "Plenty of cash overall, but banks start to value deposits more: expect asks for balances and pricier deposits.",
-    s: "Banks lose deposits to money funds; still plenty of cash" },
-  { k: "su", g: [1, 0], n: "Excess on hand, reserves growing", sn: "On hand, reserves up", pur: GP.u, tea: GT.s,
-    see: "Teal steady above zero; purple climbing.",
-    what: "Idle cash is sitting ready, and bank reserves are growing too.",
-    why: "The Fed is buying, or the Treasury is spending down its account at the Fed, adding to reserves, while money funds keep their pile parked.",
-    you: "Comfortable: surges get absorbed, and banks have more cash to lend.",
-    s: "Comfortable; surges get absorbed" },
-  { k: "sf", g: [1, 1], n: "Excess liquidity on hand", sn: "On hand", pur: GP.f, tea: GT.s,
-    see: "Teal steady above zero; purple flat.",
+  { k: "r", n: "Excess liquidity building", w: "2021–22", tea: GT.r,
+    s: "Cash piling up at the Fed; banks chase balances",
+    see: "Teal climbing.",
+    what: "Money funds are parking more and more cash at the Fed instead of lending it out; the idle pile grows.",
+    why: "Too few Treasury bills to buy and private repo paying less than the Fed, so the Fed is the best place for spare cash. In 2021 it was QE cash; in 2022, deposits moving from banks into money funds.",
+    you: "Cash everywhere: banks chase balances and offer the softest terms and the most room." },
+  { k: "s", n: "Excess liquidity on hand", tea: GT.s,
+    s: "Idle cash ready; surges get absorbed",
+    see: "Teal steady, well above zero.",
     what: "Plenty of idle cash sits ready to move to whoever needs it on a tax day or month-end.",
     why: "The Fed" + Q + "s rate is as good as anything else money funds can get, so they keep a big pile parked there.",
-    you: "Surges get absorbed smoothly, before they reach overnight rates or your banks" + Q + " appetite.",
-    s: "Idle cash ready; surges get absorbed" },
-  { k: "sd", g: [1, 2], n: "Drain hitting banks first", sn: "Drain hits banks", w: "late 2022", pur: GP.d, tea: GT.s,
-    see: "Teal steady above zero; purple falling.",
-    what: "Bank reserves are shrinking even though money funds still have a big pile parked at the Fed.",
-    why: "QT, or the Treasury refilling its account at the Fed, pulls cash from banks, while money funds keep parking because the Fed" + Q + "s rate still beats bills and repo.",
-    you: "No pressure yet, since the idle pile can still step in, but banks feel the drain first: watch for deposit asks and firmer renewal terms.",
-    s: "Banks feel the drain; idle pile still there" },
-  { k: "fu", g: [2, 0], n: "Excess liquidity moving into banks", sn: "Moving into banks", w: "2023–24", pur: GP.u, tea: GT.f,
-    see: "Teal falling while purple climbs.",
-    what: "Idle cash is leaving the Fed and landing in the market and in bank reserves.",
-    why: "The Treasury sold lots of new bills after the 2023 debt-ceiling deal; money funds pulled cash from the Fed to buy them, and the Treasury" + Q + "s spending pushed it into banks.",
-    you: "No pressure: reserves are growing even as the idle pile shrinks.",
-    s: "Idle cash flowing to banks; no pressure" },
-  { k: "ff", g: [2, 1], n: "Excess liquidity covering the Fed" + Q + "s drain", sn: "Covering the drain", w: "2024", pur: GP.f, tea: GT.f,
-    see: "Teal falling; purple flat.",
-    what: "The Fed is shrinking its balance sheet (QT), and the cash is coming out of the idle pile, not out of banks.",
-    why: "Bills and repo pay a bit more than the Fed, so money funds pull cash out of reverse repo to buy them; that cash replaces what QT drains.",
-    you: "No pressure yet: the idle cash is doing its job. Watch how fast teal is falling.",
-    s: "The Fed drains idle cash, not banks" },
-  { k: "fd", g: [2, 2], n: "Both draining", sn: "Both draining", w: "2025", pur: GP.d, tea: GT.f,
-    see: "Teal sliding toward zero and purple sliding too.",
-    what: "The idle pile is nearly gone, so the Fed" + Q + "s drain starts pulling from bank reserves.",
-    why: "Bills and repo now pay more than the Fed, so money funds have pulled almost everything out, while QT keeps draining.",
-    you: "Early warning: renewal pricing and month-end pay-down pressure start to firm.",
-    s: "Idle cash nearly gone; reserves start to fall" },
-  { k: "eu", g: [3, 0], n: "Reserves refilling", sn: "Refilling", w: "late 2019", pur: GP.u, tea: GT.e,
-    see: "Teal flat at zero; purple climbing.",
+    you: "Surges get absorbed smoothly, before they reach overnight rates or your banks" + Q + " appetite." },
+  { k: "f", n: "Excess liquidity draining", w: "2023–25", tea: GT.f,
+    s: "Idle cash leaving the Fed; watch how fast",
+    see: "Teal falling toward zero.",
+    what: "Idle cash is leaving the Fed for Treasury bills and private repo; the pile is shrinking.",
+    why: "The Treasury sold lots of new bills after the 2023 debt-ceiling deal, and bills and repo started paying more than the Fed, while QT kept draining. As long as teal is above zero, the drain comes out of the idle pile instead of banks.",
+    you: "No pressure while the pile lasts. Watch how fast teal is falling: as it nears zero, renewal pricing and month-end pay-down pressure start to firm." },
+  { k: "eu", n: "Reserves refilling", w: "late 2019", tea: GT.e, arrow: "u",
+    s: "None left, but reserves are rising",
+    see: "Teal flat at zero; reserves (purple) climbing.",
     what: "No excess liquidity, but bank reserves are rising.",
     why: "That cash comes from the Fed buying Treasury bills, the Treasury spending down its account at the Fed, or both; this chart can" + Q + "t tell which. Rises from Treasury spending can reverse on the next tax day.",
-    you: "Whiplash risk eases while reserves climb, but with no idle cash, month-ends and tax days can still spike.",
-    s: "No excess liquidity, but reserves are rising" },
-  { k: "ef", g: [3, 1], n: "No excess liquidity left", sn: "None left", w: "late 2025", pur: GP.f, tea: GT.e,
-    see: "Teal flat at zero; purple choppy sideways.",
+    you: "Whiplash risk eases while reserves climb, but with no idle cash, month-ends and tax days can still spike." },
+  { k: "ef", n: "No excess liquidity left", w: "2019, late 2025", tea: GT.e, arrow: "fd",
+    s: "Potential for whiplash",
+    see: "Teal flat at zero; reserves (purple) flat or falling.",
     what: "No idle cash is waiting, and reserves aren" + Q + "t growing, so any surge in demand for cash comes straight out of banks" + Q + " reserves.",
-    why: "Every dollar money funds have is already lent out in the market. Teal may blip up for a day at quarter-ends, when banks trim their balance sheets and the funds have nowhere else to put cash.",
-    you: "Potential for whiplash: calm overnight rates can jump fast. Watch tax days, Treasury settlements and month-ends, the dates your closings already crowd.",
-    s: "Potential for whiplash" },
-  { k: "ed", g: [3, 2], n: "Empty and draining", sn: "Empty, draining", w: "2019", pur: GP.d, tea: GT.e,
-    see: "Teal flat at zero; purple falling.",
-    what: "No idle cash, and bank reserves are still shrinking, so every drain comes straight out of banks.",
-    why: "QT keeps pulling reserves down with no money-fund pile left to cushion it. In September 2019, a tax date and a Treasury settlement on the same day sent overnight SOFR to 5.25%.",
-    you: "Highest whiplash risk: a crunch can hit on any tax day, settlement or month-end. Expect tighter room and over-limits.",
-    s: "Highest whiplash risk" },
+    why: "Every dollar money funds have is already lent out in the market. With reserves falling too, it" + Q + "s the September 2019 setup, when a tax date and a Treasury settlement on the same day sent overnight SOFR to 5.25%. Teal may blip up for a day at quarter-ends, when banks trim their balance sheets.",
+    you: "Potential for whiplash: calm overnight rates can jump fast. Watch tax days, Treasury settlements and month-ends, the dates your closings already crowd." },
 ];
 var RP_DOLLARS = "On $100M held: a 10 bp SOFR spike for 5 days costs about $1,400; a 25 bp margin bump at renewal costs about $250,000 a year. The spikes rarely hurt directly; they" + Q + "re the warning light for how much balance sheet your banks will give you, and at what price.";
 var RP_WHY = "Why it bunches up: the cash banks lend is one shared pool (reserves), and the things that drain it land on fixed dates for everyone at once: corporate tax days (Apr, Jun, Sep, Dec 15), Treasury settlements (mid- and month-end), and the month-, quarter- and year-end balance-sheet snapshots. Mortgage closings bunch at month-end too, so you need the most balance sheet on the days banks least want to give it.";
 function rpGlyph(P, w, h, labels) {
   var s = '<svg width="' + w + '" height="' + h + '" viewBox="0 0 ' + w + " " + h + '">';
-  if (P.pur) {
+  if (P.tea) {
     var pl = function (arr, c, sw) { return '<path d="' + arr.map(function (f, i) { return (i ? "L" : "M") + (2 + i * (w - 4) / 6).toFixed(1) + "," + (2 + f * (h - 4)).toFixed(1); }).join("") + '" fill="none" stroke="' + c + '" stroke-width="' + sw + '" stroke-linejoin="round"/>'; };
     s += '<line x1="0" x2="' + w + '" y1="' + (2 + Z * (h - 4) + 1.5).toFixed(1) + '" y2="' + (2 + Z * (h - 4) + 1.5).toFixed(1) + '" stroke="#8E8E93" stroke-dasharray="2 2"/>';
-    s += pl(P.tea, TEALC, 2) + pl(P.pur, PURP, 2.2);
+    s += pl(P.tea, TEALC, 2.2);
+    if (P.arrow) s += '<text x="' + (w / 2) + '" y="' + (h * 0.5) + '" fill="' + PURP + '" font-size="' + (labels ? 11 : 9) + '" font-weight="700" text-anchor="middle">' + (P.arrow === "u" ? "↑" : "→ ↓") + " reserves</text>";
     if (labels) s += '<text x="1" y="' + (h - 6) + '" fill="#8E8E93" font-size="8">$0</text>';
     return s + "</svg>";
   }
@@ -2775,19 +2720,20 @@ function cashNow() {
   var tLvl = tA != null ? tA : rrp;
   var tk = tLvl < 50 ? "e" : tchg != null && tchg >= 50 ? "r" : tchg != null && tchg <= -50 ? "f" : "s";
   var pk = chg != null && chg >= 50 ? "u" : chg != null && chg <= -50 ? "d" : "f";
-  var k = tk + pk;
+  var k = tk === "e" ? (pk === "u" ? "eu" : "ef") : tk;
   var P = RPC.filter(function (x) { return x.k === k; })[0];
   return { k: k, n: P.n, day: rl0, why: "money funds" + Q + " cash parked at the Fed " + (tk === "e" ? "is down to " : "is ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") +
     (tk !== "e" && tchg != null ? ", 4-week average " + (tchg < 0 ? "down $" + Math.abs(tchg) : "up $" + tchg) + "B vs 3 months ago" : "") +
     "; reserves $" + (rNow / 1e6).toFixed(2) + "T" + (chg == null ? "" : ", 4-week average " + (chg < 0 ? "down $" + Math.abs(chg) : "up $" + chg) + "B vs 3 months ago") };
 }
-function rpItem(P, on) {
+function rpItem(P, on, lead) {
   return '<div class="it' + (on ? " now" : "") + '"><div class="gl">' + rpGlyph(P, 76, 48, true) + "</div><div><b>" + xEsc(P.n) + (on ? ' <span style="display:inline;color:#FFD60A;font-size:12px">· now</span>' : "") + "</b>" +
     (P.w ? '<span class="mn">Seen: ' + xEsc(P.w) + "</span>" : "") +
+    (lead ? '<span style="color:#E5E5EA;font-size:15px;font-weight:500;margin:3px 0 6px">' + xEsc(P.s) + '</span><div style="font-size:12.5px;opacity:0.85">' : "") +
     '<span><i style="color:#98989F;font-style:normal;font-weight:600">You' + Q + "ll see: </i>" + xEsc(P.see) + "</span>" +
     '<span><i style="color:#98989F;font-style:normal;font-weight:600">What' + Q + "s happening: </i>" + xEsc(P.what) + "</span>" +
     (P.why ? '<span><i style="color:#98989F;font-style:normal;font-weight:600">Why it happens: </i>' + xEsc(P.why) + "</span>" : "") +
-    '<span><i style="color:#FFD60A;font-style:normal;font-weight:600">Your lines: </i>' + xEsc(P.you) + "</span></div></div>";
+    '<span><i style="color:#FFD60A;font-style:normal;font-weight:600">Your lines: </i>' + xEsc(P.you) + "</span>" + (lead ? "</div>" : "") + "</div></div>";
 }
 function openSheet(html) { el("howSheet").innerHTML = html + '<div class="done" id="howDone">Done</div>'; el("howWrap").className = "howWrap on"; }
 function openPriceHow() {
@@ -2813,9 +2759,9 @@ function openCashHow() {
     (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why.charAt(0).toUpperCase() + N0.why.slice(1)) + ".</div>" : "") +
     '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> <b style="color:' + TEALC + '">Teal is excess liquidity</b>: money funds' + Q + ' cash parked at the Fed overnight (reverse repo), idle cash that can move instantly to whoever needs it. <b style="color:' + PURP + '">Purple</b> is bank reserves, the cash banks hold at the Fed and lend from. The dashed line is $0. With excess liquidity, a surge in demand for cash gets absorbed; with none, it lands on banks' + Q + ' reserves and overnight rates can whiplash.</div>' +
     '<div class="sub2"><b style="color:#FFFFFF">Who moves teal.</b> Money funds, not banks. Each day they choose: park cash at the Fed, buy Treasury bills, or lend it in private repo. Teal drains when the Treasury sells lots of bills or repo pays more than the Fed; it jumps for a day or two at quarter-ends, when banks trim their balance sheets and the funds have nowhere else to put cash. It' + Q + 's a gauge of idle cash, not a lever.</div>' +
-    RPC.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
+    RPC.map(function (P) { return rpItem(P, N0 && P.k === N0.k, true); }).join("") +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
-    '<div class="sub2">How today is tagged, on 4-week averages vs. 3 months earlier (reserves swing $100B+ week to week, so a move counts only at $50B or more). Teal is empty under $50B, otherwise rising, steady or falling; purple is rising, flat or falling. Each pair is one pattern above, in the same order as the grid on the PDF (teal rising, steady, falling, empty; then purple rising, flat, falling). Glyphs are schematic, not data: the two lines use different scales, so read which way each is heading, not which one sits on top.</div>');
+    '<div class="sub2">How today is tagged, on 4-week averages vs. 3 months earlier (reserves swing $100B+ week to week, so a move counts only at $50B or more). Teal is empty under $50B, otherwise rising, steady or falling, and that picks the pattern. Once teal is empty, reserves decide: Reserves refilling if they' + Q + 're up $50B+, else No excess liquidity left. Glyphs are schematic, not data, and show teal against $0; on the chart the two lines use different scales, so read which way each is heading, not which one sits on top.</div>');
 }
 el("priceHow").addEventListener("click", openPriceHow);
 el("cashHow").addEventListener("click", openCashHow);

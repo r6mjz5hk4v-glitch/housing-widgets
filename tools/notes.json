@@ -124,6 +124,10 @@
  "Sofr30Widget.js": [
   {
    "d": "2026-12-07",
+   "t": "The excess-liquidity key is back to five simple patterns set by the teal line (building, on hand, draining, reserves refilling, none left), each with a one-liner. Glyphs show teal only, with a purple arrow where reserves matter; the PDF key is a list again."
+  },
+  {
+   "d": "2026-12-07",
    "t": "The excess-liquidity key now covers every combination: teal rising, steady, falling or empty against reserves rising, flat or falling (12 patterns, a grid on the PDF). The teal axis no longer shrinks to fit, so a near-empty reverse repo sits on the floor instead of looking full."
   },
   {
