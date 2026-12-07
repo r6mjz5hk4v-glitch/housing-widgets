@@ -1616,11 +1616,11 @@ window.printPdf = function (jsPDF, fonts) {
 
     // 3. The price of cash
     doc.addPage([W, H], "landscape"); pg++;
-    var hl3 = PN ? "The Price of Cash: " + PN.n + ". " + PN.why.charAt(0).toUpperCase() + PN.why.slice(1) : spNow != null ? "Overnight Cash Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " What the Fed Pays Banks" : "The Price of Cash";
+    var hl3 = PN ? "Overnight Cash: " + PN.n + ". " + PN.why.charAt(0).toUpperCase() + PN.why.slice(1) : spNow != null ? "Overnight Cash Trades " + bpsW(spNow) + (spNow >= 0 ? " Over" : " Under") + " What the Fed Pays Banks" : "The Price of Cash";
     font(true, 16, INK);
-    if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "The Price of Cash: " + PN.n;
+    if (PN && doc.splitTextToSize(hl3, W - 72).length > 2) hl3 = "Overnight Cash: " + PN.n;
     top = headline(hl3);
-    titles(top, "Overnight Repo Minus Interest on Reserves (IORB)", "Daily, bps · zero = IORB · month-ends " + (longV ? "marked on the axis" : "dotted"), (64 + CR) / 2);
+    titles(top, "Is Overnight Cash Cheap or Tight?", "Above zero, cash is getting scarce, and your banks get pickier about lending it.", (64 + CR) / 2);
     var v3 = [0]; sSp.concat(s99).forEach(function (q) { v3.push(q[1]); });
     var F3 = tframe(top, 64, CR, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); });
     dateTicks(F3, t0, t1, 46);
@@ -1639,15 +1639,15 @@ window.printPdf = function (jsPDF, fonts) {
     if (s99.length) e3.push({ y: F3.Y(s99[s99.length - 1][1]), t: (s99[s99.length - 1][1] >= 0 ? "+" : "-") + Math.abs(Math.round(s99[s99.length - 1][1])), c: CORNG });
     if (spNow != null) e3.push({ y: F3.Y(spNow), t: (spNow >= 0 ? "+" : "-") + Math.abs(Math.round(spNow)), c: CCYAN });
     endLabels(F3, e3, 6);
-    legend(F3, [{ t: "IORB (zero)", c: CGOLD, lw: 1.2, dash: [4, 3] }, { t: "SOFR - IORB", c: CCYAN, lw: 1.8 }, { t: "99th percentile - IORB (costliest borrowers)", c: CORNG, lw: 0.9 }], (64 + CR) / 2);
+    legend(F3, [{ t: "IORB, what the Fed pays banks (zero)", c: CGOLD, lw: 1.2, dash: [4, 3] }, { t: "SOFR - IORB, bps", c: CCYAN, lw: 1.8 }, { t: "Costliest borrowers - IORB", c: CORNG, lw: 0.9 }], (64 + CR) / 2);
     keyColumn(top, "For a Warehouse Line", RP, PN && PN.k, false, "Gold dashed = IORB, the Fed's rate on reserves; blue = SOFR; orange = costliest borrowers; gray dotted = month-end. $100M held: 10 bp spike for 5 days = about $1,400; 25 bp margin at renewal = about $250K a year.");
     banner(pg, "Sources: Federal Reserve Bank of New York (SOFR; SOFR 99th percentile, SOFR99) and Board of Governors (interest on reserve balances, IORB), via FRED. Tag: Cash crunch if SOFR is 10+ bps over IORB on 3 of the last 10 days or 15+ away from a month-end; Month-end blip for one-day spikes at month-ends; otherwise by the 20-day average: above +1 tight, -3 to +1 normal, below -3 cash everywhere.");
 
-    // 4. Spare cash left
+    // 4. How much liquidity slack is left
     doc.addPage([W, H], "landscape"); pg++;
-    var hl4 = CN ? "Spare Cash: " + CN.n + ". " + CN.why.charAt(0).toUpperCase() + CN.why.slice(1) : "Spare Cash Left";
+    var hl4 = CN ? "Liquidity Slack: " + CN.n + ". " + CN.why.charAt(0).toUpperCase() + CN.why.slice(1) : "Liquidity Slack";
     top = headline(hl4);
-    titles(top, "Bank Reserves and the Fed's Reverse Repo Facility", "Reserves $T, weekly (left) · reverse repo $B, daily (right)", (64 + CR) / 2);
+    titles(top, "How Much Liquidity Slack Is Left?", "No slack = potential for whiplash in overnight rates and your banks' appetite.", (64 + CR) / 2);
     var v4 = sRes.map(function (q) { return q[1]; });
     var F4 = tframe(top, 64, CR - 40, t0, t1, scale(v4.length ? v4 : [0, 1], 50), function (v) { return "$" + (v / 1000).toFixed(2) + "T"; });
     var r4 = sRrp.map(function (q) { return q[1]; }), sr4 = scale([0].concat(r4), 1); sr4.lo = 0;
@@ -1658,9 +1658,9 @@ window.printPdf = function (jsPDF, fonts) {
     tline({ X: F4.X, Y: Y4r }, sRrp, CTEAL, 1.6);
     if (resNow != null) { doc.setDrawColor(CPURP[0], CPURP[1], CPURP[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), F4.Y(resNow), 2.6, "FD"); whiteTxt("$" + (resNow / 1000).toFixed(2) + "T", F4.X(t1) - 6, F4.Y(resNow) - 6, CPURP, "right"); }
     if (rrpNow != null) { doc.setDrawColor(CTEAL[0], CTEAL[1], CTEAL[2]); doc.setFillColor(255, 255, 255); doc.setLineWidth(1.4); doc.circle(F4.X(t1), Y4r(rrpNow), 2.6, "FD"); whiteTxt("$" + (rrpNow >= 100 ? Math.round(rrpNow) : rrpNow.toFixed(1)) + "B", F4.X(t1) - 6, Y4r(rrpNow) + (Y4r(rrpNow) > F4.B - 14 ? -6 : 13), CTEAL, "right"); }
-    legend(F4, [{ t: "Bank reserves (left)", c: CPURP, lw: 2 }, { t: "Reverse repo, the spare tank (right)", c: CTEAL, lw: 1.6 }], (64 + CR) / 2);
-    keyColumn(top, "For a Warehouse Line", RPC, CN && CN.k, true, "Purple = bank reserves; teal = the spare tank; dashed = $0. With the tank empty, tax days, Treasury settlements and month-ends pull straight from reserves, the same days your closings crowd.");
-    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag on 4-week averages vs 3 months earlier ($50B = a real move): reverse repo under $50B: Refilling if reserves are up, else No cushion; otherwise Tank filling if reverse repo is up, Both draining or Tank absorbing if it's down (by whether reserves fell too), else Cushion left.");
+    legend(F4, [{ t: "Bank reserves, $T (left)", c: CPURP, lw: 2 }, { t: "Slack: money funds' cash parked at the Fed (reverse repo), $B (right)", c: CTEAL, lw: 1.6 }], (64 + CR) / 2);
+    keyColumn(top, "For a Warehouse Line", RPC, CN && CN.k, true, "Teal = slack, money funds' cash parked at the Fed (reverse repo); purple = bank reserves; dashed = $0. With no slack, tax days, Treasury settlements and month-ends pull straight from reserves, the same days your closings crowd.");
+    banner(pg, "Sources: Federal Reserve Bank of New York (overnight reverse repo, RRPONTSYD) and Board of Governors (reserve balances with Federal Reserve Banks, week average WRESBAL, H.4.1), via FRED. Tag on 4-week averages vs 3 months earlier ($50B = a real move): slack (reverse repo) under $50B: Fed adding cash back if reserves are up, else No slack left; otherwise Slack building if slack is up, Both draining or Slack covering the Fed's drain if it's down (by whether reserves fell too), else Slack on hand.");
   }
   return doc;
 };
@@ -1820,12 +1820,14 @@ const DETAIL_HTML = `<!DOCTYPE html>
 
   <div id="repoBox" style="display:none">
     <div class="h2">Repo stress</div>
-    <div class="sub2">The price of cash: overnight repo vs. what the Fed pays on reserves, bps</div>
+    <div class="sub2" style="color:#FFFFFF;font-size:15px">Is overnight cash cheap or tight?</div>
+    <div class="note" style="margin:2px 0 4px">Above zero, cash is getting scarce, and your banks get pickier about lending it. (SOFR minus what the Fed pays banks on reserves, IORB, in bps.)</div>
     <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="priceHow">How to read</span><span class="nowTag" id="priceNow" style="margin-left:0"></span></div>
     <div class="ro" id="ro3"></div>
     <div class="cw"><svg class="xc" id="c3"></svg><div class="xt" id="t3"></div></div>
     <div class="legend" id="lg3" style="margin-top:6px"></div>
-    <div class="sub2">Spare cash left: bank reserves and reverse repo, $</div>
+    <div class="sub2" style="color:#FFFFFF;font-size:15px">How much liquidity slack is left?</div>
+    <div class="note" style="margin:2px 0 4px">No slack = potential for whiplash in overnight rates and your banks’ appetite.</div>
     <div style="margin:4px 0 2px;display:flex;align-items:center;gap:10px"><span class="howBtn" id="cashHow">How to read</span><span class="nowTag" id="cashNow" style="margin-left:0"></span></div>
     <div class="ro" id="ro4"></div>
     <div class="cw"><svg class="xc" id="c4"></svg><div class="xt" id="t4"></div></div>
@@ -2451,8 +2453,8 @@ function repoSpec() {
 function liqSpec() {
   return { fmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; }, minSpan: 50000, colorL: PURP, colorR: TEALC,
     fmtR: function (v) { return v >= 1000 ? "$" + (v / 1000).toFixed(v % 1000 ? 1 : 0) + "T" : "$" + (v % 1 ? v.toFixed(1) : String(v)) + "B"; }, minSpanR: 1, lines: [
-    { k: "res", color: PURP, w: 2, label: "Bank reserves (left)", endFmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; } },
-    { k: "rrp", ax: "r", color: TEALC, w: 1.6, label: "Reverse repo (right)", endFmt: fmtB },
+    { k: "res", color: PURP, w: 2, label: "Bank reserves (cash banks hold at the Fed), left", endFmt: function (v) { return "$" + (v / 1e6).toFixed(2) + "T"; } },
+    { k: "rrp", ax: "r", color: TEALC, w: 1.6, label: "Liquidity slack: money funds’ cash parked at the Fed (reverse repo), right", endFmt: fmtB },
   ] };
 }
 function legendHtml(spec, extra) {
@@ -2473,7 +2475,7 @@ function renderXCharts() {
   var errs = Object.keys(X.serErr || {}).map(function (k) { return X.serErr[k]; });
   el("n2").innerHTML = (errs.length ? '<span style="color:#FF9F0A">Not updated: ' + xEsc(errs.join("; ")) + ".</span> " : "") +
     "The shaded band is the Fed" + String.fromCharCode(8217) + "s target range for fed funds; IORB (gold, dashed) is what the Fed pays banks on reserves, normally a ceiling of sorts for overnight rates. Overnight SOFR above IORB means cash is scarce enough that lenders can do better in repo than at the Fed.";
-  el("n3").textContent = "How to read it. Top: zero is IORB, what banks earn on reserves at the Fed. Blue below zero = cash is plentiful (lenders accept less in repo than the Fed pays); near zero = balanced; living above zero = cash is scarce. Orange is the day" + String.fromCharCode(8217) + "s costliest trades: orange spiking alone at quarter-ends is calendar noise (dealers shrink balance sheets for reporting); blue spiking with it means the whole market is paying up. Bottom: the two piles of spare cash. Reverse repo was true excess and drained first; once it" + String.fromCharCode(8217) + "s near zero, every dollar the Fed drains comes out of bank reserves, and repo rates feel it. Source: FRED (NY Fed, Federal Reserve Board).";
+  el("n3").textContent = "Top chart: zero is IORB, what the Fed pays banks on cash parked there. Blue below zero = cash is plentiful; near zero = normal; living above zero = cash is getting scarce. Orange is the day" + String.fromCharCode(8217) + "s costliest borrowers: orange spiking alone at month-ends is calendar noise; blue spiking with it means everyone is paying up. Bottom chart: teal is the slack, money funds" + String.fromCharCode(8217) + " cash parked at the Fed (reverse repo), idle cash that can move instantly to whoever needs it; purple is bank reserves. With slack, surges get absorbed; with none, they land on banks" + String.fromCharCode(8217) + " reserves and overnight rates can whiplash. Source: FRED (NY Fed, Federal Reserve Board).";
 }
 function xVal(src, d) { var r = onOrBefore(src.o, src.k, d); return r ? r.v : null; }
 function xReadouts(d) {
@@ -2483,7 +2485,7 @@ function xReadouts(d) {
   var on = xVal(XB.on, day), io = xVal(XB.iorb, day), lo = xVal(XB.lo, day), up = xVal(XB.up, day), p99 = xVal(XB.p99, day), rrp = xVal(XB.rrp, day), res = xVal(XB.res, day);
   el("ro2").innerHTML = ds + (p30 != null ? " · 30-day <b>" + pct(p30) + "</b>" : "") + (on != null ? ' · <span style="color:' + CYAN + '">overnight ' + pct(on) + "</span>" : "") + (io != null ? ' · <span style="color:' + GOLDC + '">IORB ' + pct(io) + "</span>" : "") + (lo != null ? " · range " + lo.toFixed(2) + "–" + up.toFixed(2) + "%" : "");
   el("ro3").innerHTML = ds + (on != null && io != null ? ' · <span style="color:' + CYAN + '">SOFR − IORB <b>' + bpsS((on - io) * 100) + "</b></span>" : "") + (p99 != null && io != null ? ' · <span style="color:' + ORNG + '">99th pct ' + bpsS((p99 - io) * 100) + "</span>" : "");
-  el("ro4").innerHTML = ds + (res != null ? ' · <span style="color:' + PURP + '">reserves <b>$' + (res / 1e6).toFixed(2) + "T</b></span>" : "") + (rrp != null ? ' · <span style="color:' + TEALC + '">reverse repo ' + fmtB(rrp) + "</span>" : "");
+  el("ro4").innerHTML = ds + (res != null ? ' · <span style="color:' + PURP + '">reserves <b>$' + (res / 1e6).toFixed(2) + "T</b></span>" : "") + (rrp != null ? ' · <span style="color:' + TEALC + '">slack (reverse repo) ' + fmtB(rrp) + "</span>" : "");
 }
 // hold any of the small charts to read a day (all three follow the finger)
 ["2", "3", "4"].forEach(function (id) {
@@ -2531,46 +2533,46 @@ var RP = [
     you: "Daily-SOFR lines cost more for those days; banks get stingy with room.",
     s: "Overnight rates spike for days; banks pull back" },
 ];
-// spare cash: how reserves (purple) and the spare tank (teal, reverse repo) move together.
-// Glyph shapes: 7 points each, 0 = top of the glyph, 1 = bottom ($0 for teal at 0.94)
+// liquidity slack: how bank reserves (purple) and the slack (teal: money funds' cash parked at
+// the Fed, reverse repo) move together. Glyph shapes: 7 points each, 0 = top, 1 = bottom ($0 at 0.94)
 var Z = 0.94;
 var RPC = [
-  { k: "fill", n: "Tank filling", w: "2021–22",
+  { k: "fill", n: "Slack building", w: "2021–22",
     pur: [0.15, 0.22, 0.3, 0.38, 0.45, 0.5, 0.55], tea: [0.85, 0.75, 0.62, 0.5, 0.4, 0.33, 0.3],
     see: "Teal climbing while purple falls.",
-    what: "So much cash that money funds park it at the Fed instead of in banks; reserves drain into the spare tank.",
+    what: "So much cash that money funds park it at the Fed instead of lending it out; slack piles up.",
     you: "Cash everywhere: banks chase balances and offer the softest terms and the most room.",
     s: "Cash everywhere; banks chase balances" },
-  { k: "cush", n: "Cushion left",
+  { k: "cush", n: "Slack on hand",
     pur: [0.3, 0.32, 0.29, 0.31, 0.3, 0.32, 0.3], tea: [0.5, 0.52, 0.5, 0.51, 0.49, 0.5, 0.5],
     see: "Teal well above zero and steady.",
-    what: "A full spare tank sits ready to absorb a tax day or month-end.",
-    you: "Shocks get absorbed before they reach repo rates or your bank" + Q + "s appetite.",
-    s: "Spare cash parked; shocks get absorbed" },
-  { k: "absorb", n: "Tank absorbing the drain", w: "2023–24",
+    what: "Plenty of idle cash sits ready to move to whoever needs it on a tax day or month-end.",
+    you: "Surges get absorbed smoothly, before they reach overnight rates or your banks" + Q + " appetite.",
+    s: "Idle cash ready; surges get absorbed" },
+  { k: "absorb", n: "Slack covering the Fed" + Q + "s drain", w: "2023–24",
     pur: [0.5, 0.45, 0.48, 0.4, 0.42, 0.38, 0.4], tea: [0.2, 0.3, 0.42, 0.55, 0.65, 0.75, 0.82],
     see: "Teal falling while purple holds or rises.",
-    what: "The Fed is shrinking its balance sheet (QT), and the cash is coming out of the spare tank, not out of banks.",
-    you: "No pressure yet: the tank is doing its job. Watch how fast teal is falling.",
-    s: "The Fed drains the tank, not banks; no pressure" },
+    what: "The Fed is shrinking its balance sheet (QT), and the cash is coming out of the slack, not out of banks.",
+    you: "No pressure yet: the slack is doing its job. Watch how fast teal is falling.",
+    s: "The Fed drains slack, not banks; no pressure" },
   { k: "both", n: "Both draining", w: "2025",
     pur: [0.2, 0.26, 0.3, 0.36, 0.4, 0.46, 0.5], tea: [0.6, 0.7, 0.78, 0.85, 0.9, Z, Z],
     see: "Teal sliding to zero and purple sliding too.",
-    what: "The spare tank is nearly gone, so the Fed" + Q + "s drain starts pulling from bank reserves.",
+    what: "The slack is nearly gone, so the Fed" + Q + "s drain starts pulling from bank reserves.",
     you: "Early warning: renewal pricing and month-end pay-down pressure start to firm.",
-    s: "Tank nearly gone; reserves start to fall" },
-  { k: "buffer", n: "No cushion", w: "late 2025 on",
+    s: "Slack nearly gone; reserves start to fall" },
+  { k: "buffer", n: "No slack left", w: "late 2025 on",
     pur: [0.45, 0.38, 0.5, 0.4, 0.52, 0.44, 0.55], tea: [Z, Z, Z, Z, Z, Z, Z],
     see: "Teal flat at zero; purple choppy sideways or sliding.",
-    what: "The spare tank is empty and reserves aren" + Q + "t growing, so any cash pulled out of the system comes straight out of reserves.",
-    you: "Calm prices can turn fast. Watch tax days, Treasury settlements and month-ends, the dates your closings already crowd.",
-    s: "Tank empty, reserves not growing" },
-  { k: "refill", n: "Refilling",
+    what: "No idle cash is waiting, and reserves aren" + Q + "t growing, so any surge in demand for cash comes straight out of banks" + Q + " reserves.",
+    you: "Potential for whiplash: calm overnight rates can jump fast. Watch tax days, Treasury settlements and month-ends, the dates your closings already crowd.",
+    s: "Potential for whiplash" },
+  { k: "refill", n: "Fed adding cash back",
     pur: [0.62, 0.55, 0.58, 0.45, 0.48, 0.35, 0.3], tea: [Z, Z, Z, Z, Z, Z, Z],
     see: "Teal flat at zero; purple choppy but clearly climbing.",
-    what: "The spare tank is empty, but the Fed is adding cash back (it buys Treasury bills to do that), so reserves are rising.",
-    you: "Pressure should ease over time, but with no spare tank, month-ends and tax days can still spike.",
-    s: "Tank empty, but the Fed is adding cash back" },
+    what: "No slack, but the Fed is adding cash back (it buys Treasury bills to do that), so reserves are rising.",
+    you: "Whiplash risk should ease over time, but with no slack, month-ends and tax days can still spike.",
+    s: "No slack, but reserves are rising" },
 ];
 var RP_DOLLARS = "On $100M held: a 10 bp SOFR spike for 5 days costs about $1,400; a 25 bp margin bump at renewal costs about $250,000 a year. The spikes rarely hurt directly; they" + Q + "re the warning light for how much balance sheet your banks will give you, and at what price.";
 var RP_WHY = "Why it bunches up: the cash banks lend is one shared pool (reserves), and the things that drain it land on fixed dates for everyone at once: corporate tax days (Apr, Jun, Sep, Dec 15), Treasury settlements (mid- and month-end), and the month-, quarter- and year-end balance-sheet snapshots. Mortgage closings bunch at month-end too, so you need the most balance sheet on the days banks least want to give it.";
@@ -2631,7 +2633,7 @@ function cashNow() {
   if (!XB.rrp || !XB.rrp.k.length || !XB.res || !XB.res.k.length) return null;
   var rl0 = XB.rrp.k[XB.rrp.k.length - 1], rrp = XB.rrp.o[rl0], peak = Math.max.apply(null, XB.rrp.k.map(function (d) { return XB.rrp.o[d]; }));
   // reserves swing $100B+ week to week (Treasury's cash, month-ends), so compare 4-week averages,
-  // now vs 3 months earlier, for both reserves and the spare tank, with a $50B bar for a real move
+  // now vs 3 months earlier, for both reserves and the slack (reverse repo), with a $50B bar for a real move
   var avg4 = function (S, endT) { var ks = S.k.filter(function (d) { var t = tOf(d); return t <= endT && t > endT - 28 * DAY; }); return ks.length ? ks.reduce(function (t, d) { return t + S.o[d]; }, 0) / ks.length : null; };
   var rl = XB.res.k[XB.res.k.length - 1], rNow = XB.res.o[rl], endT = Math.max(tOf(rl), tOf(rl0));
   var rA = avg4(XB.res, endT), rB = avg4(XB.res, endT - 91 * DAY), tA = avg4(XB.rrp, endT), tB = avg4(XB.rrp, endT - 91 * DAY);
@@ -2642,7 +2644,7 @@ function cashNow() {
   else if (tchg != null && tchg <= -50) k = chg != null && chg <= -50 ? "both" : "absorb";
   else k = "cush";
   var P = RPC.filter(function (x) { return x.k === k; })[0];
-  return { k: k, n: P.n, day: rl0, why: "reverse repo " + (rrp < 50 ? "is down to " : "holds ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") +
+  return { k: k, n: P.n, day: rl0, why: "slack (cash parked at the Fed) " + (rrp < 50 ? "is down to " : "is ") + fmtB(rrp) + (peak > 500 ? " (peak $" + (peak / 1000).toFixed(1) + "T)" : "") +
     (rrp >= 50 && tchg != null ? ", 4-week average " + (tchg < 0 ? "down $" + Math.abs(tchg) : "up $" + tchg) + "B vs 3 months ago" : "") +
     "; reserves $" + (rNow / 1e6).toFixed(2) + "T" + (chg == null ? "" : ", 4-week average " + (chg < 0 ? "down $" + Math.abs(chg) : "up $" + chg) + "B vs 3 months ago") };
 }
@@ -2656,7 +2658,7 @@ function rpItem(P, on) {
 function openSheet(html) { el("howSheet").innerHTML = html + '<div class="done" id="howDone">Done</div>'; el("howWrap").className = "howWrap on"; }
 function openPriceHow() {
   var N0 = priceNow();
-  openSheet('<h3>The price of cash</h3>' +
+  openSheet('<h3>Is overnight cash cheap or tight?</h3><div class="sub2">Above zero, cash is getting scarce, and your banks get pickier about lending it.</div>' +
     (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why.charAt(0).toUpperCase() + N0.why.slice(1)) + ".</div>" : "") +
     '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> Each is a cartoon of a few weeks of the chart. The <b style="color:' + GOLDC + '">gold dashed line is IORB</b>, what the Fed pays banks on cash parked there: the bank' + Q + 's do-nothing rate. <b style="color:' + CYAN + '">Blue</b> is overnight SOFR, what borrowing cash overnight costs, and the base your warehouse lines float over. <b style="color:' + ORNG + '">Orange</b> is what the day' + Q + 's costliest borrowers paid; it moves first. The gray dotted vertical line is a month-end. What matters is where blue sits against the gold line: under it, cash is easy; on it, normal; above it, scarce.</div>' +
     RP.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
@@ -2666,12 +2668,12 @@ function openPriceHow() {
 }
 function openCashHow() {
   var N0 = cashNow();
-  openSheet('<h3>Spare cash left</h3>' +
+  openSheet('<h3>How much liquidity slack is left?</h3><div class="sub2">No slack = potential for whiplash in overnight rates and your banks' + Q + ' appetite.</div>' +
     (N0 ? '<div class="sub2" style="color:#FFFFFF;font-size:13.5px;line-height:1.45"><b style="color:#FFD60A">Now (' + mShort(N0.day) + "): " + xEsc(N0.n) + "</b>. " + xEsc(N0.why.charAt(0).toUpperCase() + N0.why.slice(1)) + ".</div>" : "") +
-    '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> <b style="color:' + PURP + '">Purple</b> is bank reserves, the cash banks keep at the Fed and lend from. <b style="color:' + TEALC + '">Teal</b> is the Fed' + Q + 's reverse repo facility: a spare tank where money funds parked cash they had no other use for. The dashed line is $0. While the spare tank holds money, it absorbs the days when cash gets pulled out of the system; once it' + Q + 's empty, those days hit reserves, and repo rates, directly.</div>' +
+    '<div class="sub2"><b style="color:#FFFFFF">How to read a glyph.</b> <b style="color:' + TEALC + '">Teal is the slack</b>: money funds' + Q + ' cash parked at the Fed (reverse repo), idle cash that can move instantly to whoever needs it. <b style="color:' + PURP + '">Purple</b> is bank reserves, the cash banks hold at the Fed and lend from. The dashed line is $0. With slack, a surge in demand for cash gets absorbed; with none, it lands on banks' + Q + ' reserves and overnight rates can whiplash.</div>' +
     RPC.map(function (P) { return rpItem(P, N0 && P.k === N0.k); }).join("") +
     '<div class="sub2" style="margin-top:14px">' + xEsc(RP_WHY) + "</div>" +
-    '<div class="sub2">How today is tagged, on 4-week averages vs. 3 months earlier (reserves swing $100B+ week to week, so a move counts only at $50B or more). Reverse repo under $50B: Refilling if reserves are up $50B+, else No cushion. Reverse repo $50B or more: Tank filling if it' + Q + 's up $50B+; if it' + Q + 's down $50B+, Both draining when reserves are down $50B+ too, else Tank absorbing the drain; otherwise Cushion left. Glyphs are schematic, not data.</div>');
+    '<div class="sub2">How today is tagged, on 4-week averages vs. 3 months earlier (reserves swing $100B+ week to week, so a move counts only at $50B or more). Slack (reverse repo) under $50B: Fed adding cash back if reserves are up $50B+, else No slack left. Slack $50B or more: Slack building if it' + Q + 's up $50B+; if it' + Q + 's down $50B+, Both draining when reserves are down $50B+ too, else Slack covering the Fed' + Q + 's drain; otherwise Slack on hand. Glyphs are schematic, not data.</div>');
 }
 el("priceHow").addEventListener("click", openPriceHow);
 el("cashHow").addEventListener("click", openCashHow);

@@ -1,5 +1,5 @@
 {
- "updated": "Dec 6, 2026",
+ "updated": "Dec 7, 2026",
  "files": [
   {
    "name": "Setup",
@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "ceafbeab",
+   "hash": "b67ef442",
    "notes": [
+    {
+     "d": "2026-12-07",
+     "t": "Repo charts reworded: \"Is overnight cash cheap or tight?\" and \"How much liquidity slack is left?\", each with a one-line why-it-matters. Reverse repo is now labeled as liquidity slack (money funds' cash parked at the Fed), and the patterns say slack instead of tank or cushion."
+    },
     {
      "d": "2026-12-06",
      "t": "The spare-cash key now covers the whole 5-year story with six patterns (Tank filling, Cushion left, Tank absorbing the drain, Both draining, No cushion, Refilling), each with when it was seen, and the Now tag picks among them."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-06",
      "t": "Spare cash reads correctly: Refilling now needs reserves' 4-week average up $50B or more from 3 months earlier (weekly swings are bigger than that), so choppy, flat reserves with an empty tank show as No cushion. Also fixes the repo charts going blank on short ranges with no weekly reserves reading."
-    },
-    {
-     "d": "2026-12-06",
-     "t": "IORB is now a gold dashed line, labeled, in every repo glyph and on the price-of-cash chart (app and PDF), matching the Fed's-range chart, so it's clear what blue is being compared with."
     }
    ]
   },

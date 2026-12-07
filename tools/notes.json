@@ -123,6 +123,10 @@
  ],
  "Sofr30Widget.js": [
   {
+   "d": "2026-12-07",
+   "t": "Repo charts reworded: \"Is overnight cash cheap or tight?\" and \"How much liquidity slack is left?\", each with a one-line why-it-matters. Reverse repo is now labeled as liquidity slack (money funds' cash parked at the Fed), and the patterns say slack instead of tank or cushion."
+  },
+  {
    "d": "2026-12-06",
    "t": "The spare-cash key now covers the whole 5-year story with six patterns (Tank filling, Cushion left, Tank absorbing the drain, Both draining, No cushion, Refilling), each with when it was seen, and the Now tag picks among them."
   },
