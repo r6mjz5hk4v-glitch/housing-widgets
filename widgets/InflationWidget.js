@@ -2494,8 +2494,33 @@ window.printPdf = function (jsPDF, fonts) {
   var word = function (sg) { return sg.dir > 0 ? "Higher" : sg.dir < 0 ? "Lower" : "Steady"; };
   var SMALL = { on: 1, of: 1, and: 1, vs: 1, the: 1 };
   var ttl = function (t) { return t.split(" ").map(function (w, i) { return i && SMALL[w] ? w : w.split("-").map(function (q) { return q.charAt(0).toUpperCase() + q.slice(1); }).join("-"); }).join(" "); };
+  // the Goods slide's key: store (core goods) vs border (import prices) patterns, as glyphs
+  var GKEY = [
+    { n: "Tariffs passed to you", b: "f", st: "r", s: "Border flat, store rising: you're paying the tariff (or US costs)" },
+    { n: "Foreign sellers absorbing", b: "d", st: "f", s: "Exporters cut prices to eat the duty" },
+    { n: "Pipeline pressure", b: "r", st: "f", s: "Weak dollar or foreign costs; not on shelves yet" },
+    { n: "Foreign costs passing through", b: "r", st: "r", s: "Higher foreign prices reach the store" },
+    { n: "Quiet", b: "f", st: "f", s: "No pressure either way" },
+    { n: "Goods easing", b: "d", st: "d", s: "Goods getting cheaper at both ends" }];
+  var GSHAPE = { r: [0.55, 0.45, 0.35, 0.25, 0.15, 0.05], f: [0.55, 0.52, 0.57, 0.53, 0.56, 0.55], d: [0.55, 0.62, 0.69, 0.76, 0.83, 0.9] };
+  function goodsKey(yS) {
+    var x0 = 36, gap = 6, tw = (W - 72 - 5 * gap) / 6, th = 50, gw = 36, gh = 20;
+    font(true, 8.5, INK); doc.text("Reading the Goods chart: border (import prices, blue) vs store (core goods, black)", x0, yS - 4);
+    GKEY.forEach(function (P, i) {
+      var x = x0 + i * (tw + gap), y = yS + 2, gx = x + 5, gy = y + 5;
+      doc.setDrawColor(225, 225, 230); doc.setLineWidth(0.5); doc.roundedRect(x, y, tw, th, 4, 4, "S");
+      doc.setDrawColor(160, 160, 165); doc.setLineWidth(0.4); doc.setLineDashPattern([1.5, 1.5], 0); doc.line(gx, gy + 0.55 * gh, gx + gw, gy + 0.55 * gh); doc.setLineDashPattern([], 0);
+      var gl = function (arr, col, lw, off) { var c = rgb(col); doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(lw); for (var j = 1; j < arr.length; j++) doc.line(gx + (j - 1) * gw / 5, gy + (arr[j - 1] + off) * gh, gx + j * gw / 5, gy + (arr[j] + off) * gh); };
+      gl(GSHAPE[P.b], "#64D2FF", 1.3, 0.1); gl(GSHAPE[P.st], "#FFFFFF", 1.5, -0.1);
+      font(true, 7.2, INK); doc.text(doc.splitTextToSize(P.n, tw - gw - 14).slice(0, 2), gx + gw + 5, y + 10, { lineHeightFactor: 1.1 });
+      font(false, 6.4, GRY); doc.text(doc.splitTextToSize(clean(P.s), tw - 10).slice(0, 2), x + 5, y + 35, { lineHeightFactor: 1.15 });
+    });
+    font(false, 6.8, GRY);
+    doc.text("Store rising with border flat while supply chains are tight may be freight costs, not tariffs: check the Supply chains chart. Import prices exclude duties (BLS).", x0, yS + th + 11);
+  }
   PAIRS.forEach(function (PR, pi) {
     doc.addPage([W, H], "landscape");
+    var KEYED = PR[1][0] === "goods", KH = KEYED ? 76 : 0;
     var two = PR[1].map(function (k) { return { k: k, sg: G.list.filter(function (x) { return x.key === k; })[0], ms: MISS.filter(function (x) { return x.key === k; })[0] }; });
     var full = PR[0] + ": " + two.map(function (o) { return o.sg ? o.sg.short : ttl(o.ms ? o.ms.name : o.k) + " Not Available"; }).join("; ");
     font(true, 15, INK);
@@ -2506,13 +2531,14 @@ window.printPdf = function (jsPDF, fonts) {
       var x0 = cols[k][0], x1 = cols[k][1], sg = o.sg;
       if (sg) {
         titles(x0, x1, 50 + dy, sg.name, sg.note);
-        lineChart(x0, x1, 138 + dy, H - 104, sg);
-        // as many whole sentences as fit in 3 lines
+        lineChart(x0, x1, 138 + dy, H - 104 - KH, sg);
+        // as many whole sentences as fit in 3 lines (2 above the Goods key)
         font(false, 7.4, GRY);
-        var sn = clean(sg.what).split(". "), wt = "";
-        for (var si = 0; si < sn.length; si++) { var tr = wt + (wt ? " " : "") + sn[si] + (si < sn.length - 1 ? "." : ""); if (doc.splitTextToSize(tr, x1 - x0).length > 3) break; wt = tr; }
-        if (!wt) wt = clean(sg.what);
-        doc.text(doc.splitTextToSize(wt, x1 - x0).slice(0, 3), x0, H - 74, { lineHeightFactor: 1.2 });
+        var sn = clean(sg.what).split("(white)").join("(black)").split(". "), wt = "";
+        var NL = KEYED ? 2 : 3;
+        for (var si = 0; si < sn.length; si++) { var tr = wt + (wt ? " " : "") + sn[si] + (si < sn.length - 1 ? "." : ""); if (doc.splitTextToSize(tr, x1 - x0).length > NL) break; wt = tr; }
+        if (!wt) wt = sn.join(". ");
+        doc.text(doc.splitTextToSize(wt, x1 - x0).slice(0, NL), x0, H - 74 - KH, { lineHeightFactor: 1.2 });
         return;
       }
       // no data today: say so in orange, with what each source last said
@@ -2529,6 +2555,7 @@ window.printPdf = function (jsPDF, fonts) {
         if (yy + ls.length * 11 < y + 134) { doc.text(ls, x0 + 14, yy); yy += ls.length * 11 + 3; }
       });
     });
+    if (KEYED) goodsKey(H - 44 - KH + 6);
     banner(pi + 2);
   });
   // ---- 3. What the market expects from the Fed ----

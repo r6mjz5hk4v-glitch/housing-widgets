@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "9793fb7f",
+   "hash": "44ccfd56",
    "notes": [
+    {
+     "d": "2026-12-11",
+     "t": "The PDF's Goods slide has a glyph key under the charts: six border-vs-store patterns (tariffs passed to you, foreign sellers absorbing, pipeline pressure, foreign costs passing through, quiet, goods easing) with one-liners."
+    },
     {
      "d": "2026-12-11",
      "t": "The PDF gives every signal card half a slide, in pairs: expectations, food and energy, goods and supply chains, wages and rents (6 slides). A card with no data shows an orange note saying why. Cards and tiles now run in that same order."
@@ -504,10 +508,6 @@
     {
      "d": "2026-12-11",
      "t": "The small widget's tiles now follow the card order too: Short, Long, Food, Oil on top; Wages, Goods, Rents, Supply below (\"Expect\" is now \"Short\")."
-    },
-    {
-     "d": "2026-12-11",
-     "t": "Signal cards reordered so cousins sit together: Short-run expectations (renamed from What people expect) and Long-run expectations first, then the volatile pair, food and oil, then the rest. The PDF scorecard follows."
     }
    ]
   },
