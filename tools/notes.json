@@ -812,6 +812,10 @@
  "InflationWidget.js": [
   {
    "d": "2026-12-11",
+   "t": "The small widget's tiles now follow the card order too: Short, Long, Food, Oil on top; Wages, Goods, Rents, Supply below (\"Expect\" is now \"Short\")."
+  },
+  {
+   "d": "2026-12-11",
    "t": "Signal cards reordered so cousins sit together: Short-run expectations (renamed from What people expect) and Long-run expectations first, then the volatile pair, food and oil, then the rest. The PDF scorecard follows."
   },
   {

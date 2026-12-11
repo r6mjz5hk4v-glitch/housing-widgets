@@ -1567,7 +1567,8 @@ function signals(s) {
 const DIRCOL = { "-1": "#64D2FF", "0": "#98989F", "1": "#FF9F0A" }, ARROW = { "-1": "↓", "0": "→", "1": "↑" };
 // The small face: the verdict as a colored badge, then one tile per signal (arrow and a
 // short name, tinted by direction), then CPI now and expected over the next year
-const TILE_NAMES = [["food", "Food"], ["exp", "Expect"], ["wages", "Wages"], ["oil", "Oil"], ["goods", "Goods"], ["rent", "Rents"], ["lr", "Long"], ["supply", "Supply"]];
+// same order as the cards: the two expectations, then the volatile pair (food, oil), then the rest
+const TILE_NAMES = [["exp", "Short"], ["lr", "Long"], ["food", "Food"], ["oil", "Oil"], ["wages", "Wages"], ["goods", "Goods"], ["rent", "Rents"], ["supply", "Supply"]];
 function face(s) {
   const G = signals(s), M = model(s);
   // laid out on a 510 grid, drawn at the widget's real size (170 points) at the

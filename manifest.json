@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "81ed20d4",
+   "hash": "de9e546a",
    "notes": [
+    {
+     "d": "2026-12-11",
+     "t": "The small widget's tiles now follow the card order too: Short, Long, Food, Oil on top; Wages, Goods, Rents, Supply below (\"Expect\" is now \"Short\")."
+    },
     {
      "d": "2026-12-11",
      "t": "Signal cards reordered so cousins sit together: Short-run expectations (renamed from What people expect) and Long-run expectations first, then the volatile pair, food and oil, then the rest. The PDF scorecard follows."
@@ -504,10 +508,6 @@
     {
      "d": "2026-12-11",
      "t": "The first chart has new chips for Core CPI, PCE and Core PCE: tap to overlay them (the PDF draws whatever is on), with a color-coded note on what each measure is. The Fed-odds table and chart now read correctly in the days after a meeting, when FRED is still a day behind."
-    },
-    {
-     "d": "2026-12-10",
-     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
     }
    ]
   },
