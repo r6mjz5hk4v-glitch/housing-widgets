@@ -1452,6 +1452,10 @@ function annual3(ix) {
 }
 const pct1 = (v) => `${v.toFixed(1)}%`;
 const sgn1 = (v) => `${v > 0 ? "+" : v < 0 ? "-" : ""}${Math.abs(v).toFixed(0)}`;
+const SIG_ORDER = ["exp", "lr", "food", "oil", "goods", "supply", "wages", "rent"];
+const SIG_NAMES = { exp: "Short-run expectations", lr: "Long-run expectations", food: "Food", oil: "Oil", goods: "Goods", supply: "Supply chains", wages: "Wages", rent: "Rents on new leases" };
+const SIG_SRC = { exp: ["umich", "sce", "spf", "clev"], lr: ["umich", "sce", "spf", "clev"], food: ["pipe"], oil: ["energy"], goods: ["pipe"], supply: ["gscpi"], wages: ["wages"], rent: ["zori", "shelter"] };
+const SRC_NAMES = { umich: "University of Michigan survey", sce: "NY Fed consumer survey", spf: "Philadelphia Fed economists' survey", clev: "Cleveland Fed model", pipe: "BLS food and goods prices", energy: "EIA energy prices", gscpi: "NY Fed supply-chain index", wages: "pay data (BLS, Atlanta Fed)", zori: "Zillow new-lease rents", shelter: "BLS rent in CPI" };
 function signals(s) {
   const A = s.actual || {}, P = pressSeries(s), out = [];
   const L = (o) => lastOf(o), ago = (o, m, n) => (o ? o[mStr(mIdx(m) - n)] : null);
@@ -1552,23 +1556,27 @@ function signals(s) {
       what: "The NY Fed's Global Supply Chain Pressure Index: 0 is normal; +1 is unusually tight (one standard deviation above normal).",
       lines: [{ k: "gscpi", label: "Supply-chain pressure", col: "#FF9F0A", w: 2.2 }], unit: "sd", target: 0 });
   }
-  // the order the cards show in: the two expectations (cousins), then the volatile pair (food,
-  // energy), then the rest; anything else goes last
-  const ORDER = ["exp", "lr", "food", "oil", "wages", "goods", "rent", "supply"], rank = (x) => { const i = ORDER.indexOf(x.key); return i < 0 ? ORDER.length : i; };
+  // the order the cards show in, in pairs: the two expectations (cousins), the volatile pair (food,
+  // energy), goods at the store and upstream (supply chains), then services (wages, rents);
+  // anything else goes last
+  const ORDER = SIG_ORDER, rank = (x) => { const i = ORDER.indexOf(x.key); return i < 0 ? ORDER.length : i; };
   out.sort((a, b) => rank(a) - rank(b));
   const up = out.filter((x) => x.dir > 0).length, down = out.filter((x) => x.dir < 0).length, n = out.length;
   const dir = down - up >= 2 ? -1 : up - down >= 2 ? 1 : 0;
   const verdict = dir < 0 ? "Heading down" : dir > 0 ? "Heading up" : "Holding steady";
   const count = dir < 0 ? `${down} of ${n} signals point lower` : dir > 0 ? `${up} of ${n} signals point higher` : `Signals split: ${up} higher, ${down} lower, ${n - up - down} flat`;
-  return { list: out, up, down, n, dir, verdict, count, exp: ex, lr, cpi3: c3 };
+  // cards with no data today, with what their sources last said (the PDF gives each its half slide anyway)
+  const miss = SIG_ORDER.filter((k) => !out.some((x) => x.key === k)).map((k) => ({ key: k, name: SIG_NAMES[k],
+    srcs: (SIG_SRC[k] || []).map((sk) => ({ name: SRC_NAMES[sk] || sk, at: (s.src && s.src[sk] && s.src[sk].at) || 0, err: (s.src && s.src[sk] && s.src[sk].err) || null })) }));
+  return { list: out, up, down, n, dir, verdict, count, exp: ex, lr, cpi3: c3, miss };
 }
 
 // ---------- Widget face: the verdict ----------
 const DIRCOL = { "-1": "#64D2FF", "0": "#98989F", "1": "#FF9F0A" }, ARROW = { "-1": "↓", "0": "→", "1": "↑" };
 // The small face: the verdict as a colored badge, then one tile per signal (arrow and a
 // short name, tinted by direction), then CPI now and expected over the next year
-// same order as the cards: the two expectations, then the volatile pair (food, oil), then the rest
-const TILE_NAMES = [["exp", "Short"], ["lr", "Long"], ["food", "Food"], ["oil", "Oil"], ["wages", "Wages"], ["goods", "Goods"], ["rent", "Rents"], ["supply", "Supply"]];
+// same order as the cards, in pairs: expectations, food and oil, goods and supply chains, wages and rents
+const TILE_NAMES = [["exp", "Short"], ["lr", "Long"], ["food", "Food"], ["oil", "Oil"], ["goods", "Goods"], ["supply", "Supply"], ["wages", "Wages"], ["rent", "Rents"]];
 function face(s) {
   const G = signals(s), M = model(s);
   // laid out on a 510 grid, drawn at the widget's real size (170 points) at the
@@ -1663,7 +1671,7 @@ function payload(s) {
   const miss = ["wages", "energy", "pipe", "shelter"].flatMap((k) => (s[k] && s[k].miss) || []);
   const G = signals(s);
   return {
-    sig: { list: G.list, up: G.up, down: G.down, n: G.n, dir: G.dir, verdict: G.verdict, count: G.count },
+    sig: { list: G.list, up: G.up, down: G.down, n: G.n, dir: G.dir, verdict: G.verdict, count: G.count, miss: G.miss || [] },
     press, trend: TR, pressHead: pressHeadline(TR), pressMiss: miss,
     head: headline(M).text,
     M,
@@ -2372,8 +2380,9 @@ window.setStatus = function (t) { el("status").textContent = t || ""; };
 window.update = function (nd) { D = nd; if (VIEW) VIEW = clampView(VIEW.a, VIEW.b); renderAll(); };
 window.shareInfo = function () { var d = new Date(); return { title: "Inflation", name: "", asOf: MON[d.getMonth()] + " " + d.getDate() + ", " + d.getFullYear() }; };
 
-// ---------- Share as PDF: two 16:9 slides ----------
-// 1) The verdict: the main chart and the scorecard. 2) The two signals moving most.
+// ---------- Share as PDF: 16:9 slides ----------
+// 1) The verdict: the main chart and the scorecard. 2-5) Every signal card, two to a slide, in
+// pairs. 6) What the market expects from the Fed.
 window.printPdf = function (jsPDF, fonts) {
   var W = 792, H = 445.5;
   var doc = new jsPDF({ unit: "pt", format: [W, H], orientation: "landscape" });
@@ -2398,18 +2407,20 @@ window.printPdf = function (jsPDF, fonts) {
     return lines.length > 1 ? 18 : 0;
   }
   function titles(x0, x1, top, title, sub) { var cx = (x0 + x1) / 2; font(true, 11.5, INK); doc.text(clean(title), cx, top + 30, { align: "center" }); font(false, 9.5, GRY); doc.text(doc.splitTextToSize(clean(sub), x1 - x0).slice(0, 2), cx, top + 43, { align: "center" }); }
-  function banner(page) {
+  var PAIRS = [["Expectations", ["exp", "lr"]], ["Food & Energy", ["food", "oil"]], ["Goods, Store vs Upstream", ["goods", "supply"]], ["Services", ["wages", "rent"]]];
+  var NPG = 1 + PAIRS.length + (oddsView() ? 1 : 0);
+  function banner(page, odds) {
     var bh = 44, bY = H - bh;
     doc.setFillColor(28, 28, 30); doc.rect(0, bY, W, bh, "F");
     doc.setFillColor(201, 162, 39); doc.rect(W - 176, bY + 6, 2, bh - 12, "F");
     font(false, 7.2, [235, 235, 240]);
     var src = "Sources: University of Michigan; New York Fed (consumer survey, supply-chain index); Philadelphia Fed (economists' survey); Cleveland Fed (market-based model); BLS (CPI, pay, import prices); Atlanta Fed (wage tracker); EIA (oil, gasoline); Zillow (new-lease rents); mostly via FRED. " +
-      (page === 3 ? "Fed odds: CBOT 30-day fed funds futures (prices via Yahoo), Fed target range and effective rate (FRED), FOMC calendar (Federal Reserve); CME FedWatch's method. " : "") +
+      (odds ? "Fed odds: CBOT 30-day fed funds futures (prices via Yahoo), Fed target range and effective rate (FRED), FOMC calendar (Federal Reserve); CME FedWatch's method. " : "") +
       "The scorecard is a simple reading of the data, not a forecast.";
     doc.text(doc.splitTextToSize(src, W - 176 - 40 - 110), 28, bY + 15);
     font(false, 7.5, [200, 200, 205]);
     doc.text("As of " + window.shareInfo().asOf, W - 188, bY + 20, { align: "right" });
-    doc.text(page + " of " + (oddsView() ? 3 : 2), W - 188, bY + 31, { align: "right" });
+    doc.text(page + " of " + NPG, W - 188, bY + 31, { align: "right" });
     font(true, 12.5, [255, 255, 255]);
     doc.text("Inflation", W - 162, bY + 20);
     doc.text("Scorecard", W - 162, bY + 34);
@@ -2478,18 +2489,48 @@ window.printPdf = function (jsPDF, fonts) {
   });
   banner(1);
 
-  // ---- 2. The two signals moving most ----
-  doc.addPage([W, H], "landscape");
-  var top2 = G.list.filter(function (sg) { return sg.dir !== 0; }).sort(function (p, q) { return q.strength - p.strength; }).slice(0, 2);
-  if (top2.length < 2) top2 = G.list.slice().sort(function (p, q) { return q.strength - p.strength; }).slice(0, 2);
-  dy = headline(top2.length ? "What's Moving Most: " + top2.map(function (sg) { return sg.short; }).join("; ") : "What's Moving Most");
-  var cols = [[54, 372], [444, W - 36]];
-  top2.forEach(function (sg, k) {
-    titles(cols[k][0], cols[k][1], 50 + dy, sg.name, sg.note);
-    lineChart(cols[k][0], cols[k][1], 138 + dy, H - 104, sg);
-    font(false, 7.6, GRY); doc.text(doc.splitTextToSize(clean(sg.what), cols[k][1] - cols[k][0]).slice(0, 2), cols[k][0], H - 70);
+  // ---- 2-5. Every signal card, two to a slide ----
+  var MISS = (D.sig && D.sig.miss) || [], ORNG = [255, 149, 0];
+  var word = function (sg) { return sg.dir > 0 ? "Higher" : sg.dir < 0 ? "Lower" : "Steady"; };
+  var SMALL = { on: 1, of: 1, and: 1, vs: 1, the: 1 };
+  var ttl = function (t) { return t.split(" ").map(function (w, i) { return i && SMALL[w] ? w : w.split("-").map(function (q) { return q.charAt(0).toUpperCase() + q.slice(1); }).join("-"); }).join(" "); };
+  PAIRS.forEach(function (PR, pi) {
+    doc.addPage([W, H], "landscape");
+    var two = PR[1].map(function (k) { return { k: k, sg: G.list.filter(function (x) { return x.key === k; })[0], ms: MISS.filter(function (x) { return x.key === k; })[0] }; });
+    var full = PR[0] + ": " + two.map(function (o) { return o.sg ? o.sg.short : ttl(o.ms ? o.ms.name : o.k) + " Not Available"; }).join("; ");
+    font(true, 15, INK);
+    if (doc.splitTextToSize(clean(full), W - 72).length > 2) full = PR[0] + ": " + two.map(function (o) { return ttl(o.sg ? o.sg.name : o.ms ? o.ms.name : o.k) + " " + (o.sg ? word(o.sg) : "Not Available"); }).join("; ");
+    dy = headline(full);
+    var cols = [[54, 372], [444, W - 36]];
+    two.forEach(function (o, k) {
+      var x0 = cols[k][0], x1 = cols[k][1], sg = o.sg;
+      if (sg) {
+        titles(x0, x1, 50 + dy, sg.name, sg.note);
+        lineChart(x0, x1, 138 + dy, H - 104, sg);
+        // as many whole sentences as fit in 3 lines
+        font(false, 7.4, GRY);
+        var sn = clean(sg.what).split(". "), wt = "";
+        for (var si = 0; si < sn.length; si++) { var tr = wt + (wt ? " " : "") + sn[si] + (si < sn.length - 1 ? "." : ""); if (doc.splitTextToSize(tr, x1 - x0).length > 3) break; wt = tr; }
+        if (!wt) wt = clean(sg.what);
+        doc.text(doc.splitTextToSize(wt, x1 - x0).slice(0, 3), x0, H - 74, { lineHeightFactor: 1.2 });
+        return;
+      }
+      // no data today: say so in orange, with what each source last said
+      var ms = o.ms || { name: o.k, srcs: [] }, y = 50 + dy + 30, cx = (x0 + x1) / 2;
+      font(true, 11.5, INK); doc.text(clean(ms.name), cx, y, { align: "center" });
+      doc.setDrawColor(ORNG[0], ORNG[1], ORNG[2]); doc.setLineWidth(1.2); doc.roundedRect(x0, y + 18, x1 - x0, 120, 8, 8, "S");
+      font(true, 12, ORNG); doc.text("Not available today", x0 + 14, y + 40);
+      var yy = y + 58;
+      ms.srcs.forEach(function (q) {
+        var when = q.at ? "last updated " + MON[new Date(q.at).getMonth()] + " " + new Date(q.at).getDate() : "no data yet";
+        var t = q.name + ": " + when + (q.err ? "; " + String(q.err) : q.at ? "" : "; not posted yet");
+        if (!/[.!?][)]?$/.test(t)) t += ".";
+        font(false, 8.6, INK); var ls = doc.splitTextToSize(clean(t), x1 - x0 - 28).slice(0, 2);
+        if (yy + ls.length * 11 < y + 134) { doc.text(ls, x0 + 14, yy); yy += ls.length * 11 + 3; }
+      });
+    });
+    banner(pi + 2);
   });
-  banner(2);
   // ---- 3. What the market expects from the Fed ----
   var OV = oddsView();
   if (OV) {
@@ -2548,7 +2589,7 @@ window.printPdf = function (jsPDF, fonts) {
     });
     font(false, 7.6, GRY);
     doc.text(doc.splitTextToSize(clean("Prices as of " + (OV.O.when && OV.O.when.indexOf("close") < 0 ? OV.O.when + " CT" : "the " + oddsDay(OV.O.day) + " close") + ". Worked out with the method of CME's FedWatch, so close to CME's numbers but not identical."), RB - LA).slice(0, 2), LA, H - 64);
-    banner(3);
+    banner(NPG, true);
   }
   return doc;
 };
