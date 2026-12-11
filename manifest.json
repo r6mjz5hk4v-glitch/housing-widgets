@@ -1,5 +1,5 @@
 {
- "updated": "Dec 7, 2026",
+ "updated": "Dec 10, 2026",
  "files": [
   {
    "name": "Setup",
@@ -48,8 +48,12 @@
     "fred"
    ],
    "sig": "// Mortgage Spread Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "2c4d14e5",
+   "hash": "8e522732",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-11-30",
      "t": "The end-of-line values on the forecast charts now say whose forecast they are: “MBA 4.9%” and “Pros 4.78%” (the Philadelphia Fed's professional forecasters)."
@@ -57,10 +61,6 @@
     {
      "d": "2026-11-30",
      "t": "The forecast charts' end labels are now just the value next to each line's end dot, placed so they never sit on a line; names stay in the line above each chart and the tables."
-    },
-    {
-     "d": "2026-11-30",
-     "t": "Both forecast charts now label only the newest round, and tables under them (beside them in the PDF) show how MBA's and the forecasters' calls moved from round to round, so the labels no longer pile up."
     }
    ]
   },
@@ -73,8 +73,12 @@
     "fred"
    ],
    "sig": "// WAC Widget for Scriptable (small widget, Stocks-style): market weighted average rate",
-   "hash": "d23203cd",
+   "hash": "24f9cdf6",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-11-29",
      "t": "Consumer expectations get the same treatment: only the newest NY Fed survey is labeled on the forecast chart, and a second table shows how expectations moved from survey to survey."
@@ -82,10 +86,6 @@
     {
      "d": "2026-11-29",
      "t": "The forecast chart labels only MBA's newest forecast, and a small table under it (beside it in the PDF) shows how MBA's call moved from round to round, so the labels no longer pile up."
-    },
-    {
-     "d": "2026-11-23",
-     "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
     }
    ]
   },
@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "d9efde7",
+   "hash": "b6f2e718",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-12-07",
      "t": "The excess-liquidity key is back to five simple patterns set by the teal line (building, on hand, draining, reserves refilling, none left), each with a one-liner. Glyphs show teal only, with a purple arrow where reserves matter; the PDF key is a list again."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-07",
      "t": "The excess-liquidity key now covers every combination: teal rising, steady, falling or empty against reserves rising, flat or falling (12 patterns, a grid on the PDF). The teal axis no longer shrinks to fit, so a near-empty reverse repo sits on the floor instead of looking full."
-    },
-    {
-     "d": "2026-12-07",
-     "t": "The repo charts are titled by their questions (\"Is overnight cash cheap or tight?\"), and the PDF uses the app's titles. Month-end blip is gone from the key: month-end pops now count as Normal, so the tag stops flipping every month-end."
     }
    ]
   },
@@ -173,8 +173,12 @@
     "fred"
    ],
    "sig": "// New Construction for Scriptable",
-   "hash": "70b129ff",
+   "hash": "956b0102",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -182,10 +186,6 @@
     {
      "d": "2026-11-22",
      "t": "Late sources in the release schedule now have a Fix button: see the error, Retry now (Census, forecasts and cancellations again right away), open the source's page, or copy a report for Claude."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
     }
    ]
   },
@@ -395,8 +395,12 @@
    "about": "Household debt and delinquency (NY Fed)",
    "needs": [],
    "sig": "// Borrower Credit for Scriptable",
-   "hash": "44c59c93",
+   "hash": "82010e70",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-11-23",
      "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -404,10 +408,6 @@
     {
      "d": "2026-11-22",
      "t": "Late sources in the release schedule now have a Fix button: see the error, Retry now (checks NY Fed, Freddie, HUD, Fannie and Freddie again right away), open the source's page, or copy a report for Claude."
-    },
-    {
-     "d": "2026-11-22",
-     "t": "Asks FRED only when new data can exist (after each scheduled release, then every few hours until it posts), sharing one saved copy with your other widgets. Fewer \"too many requests\" errors and faster opens."
     }
    ]
   },
@@ -470,8 +470,12 @@
     "fred"
    ],
    "sig": "// Unemployment Rate Widget for Scriptable (small widget)",
-   "hash": "930cafe2",
+   "hash": "ffba570d",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-12-01",
      "t": "Recession odds and expected job loss now label only the newest survey, with tables (one line on the PDF) showing how the forecasters' odds and workers' worry have moved."
@@ -479,10 +483,6 @@
     {
      "d": "2026-12-01",
      "t": "Layoffs: the news line starts off (tap its chip to show it, and it goes on the PDF only then), a “How to read” sheet explains claims vs JOLTS with glyphs, and the PDF gets a strip of the same glyphs. The “pushes unemployment up/down” labels moved to the chart corners."
-    },
-    {
-     "d": "2026-12-01",
-     "t": "The unemployment-rate forecast labels only the newest survey (“Pros”), and a table shows how forecasters' calls moved. The red shading on the claims, hiring and Sahm charts is gone; small labels by the 2019 line now say which side pushes unemployment up."
     }
    ]
   },
@@ -495,8 +495,12 @@
     "fred"
    ],
    "sig": "// Inflation Expectations Widget for Scriptable (small widget)",
-   "hash": "3240e0e5",
+   "hash": "fb5af966",
    "notes": [
+    {
+     "d": "2026-12-10",
+     "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+    },
     {
      "d": "2026-12-01",
      "t": "Fed odds: the bars are gone. Pick any upcoming meeting with the chips (or tap it on the expected-rate chart) to see how its odds have moved since the last meeting, as the total move from today's range. The PDF shows the meeting you picked."
@@ -504,10 +508,6 @@
     {
      "d": "2026-12-01",
      "t": "Fed odds now say when they're from: during trading hours the time of the latest futures price (“Dec 1, 10:52a”), otherwise “Dec 1 close”. The face shows it too, so you can tell when it's behind the app."
-    },
-    {
-     "d": "2026-12-01",
-     "t": "Fix: the Fed odds history chart now appears the first time you open the view after updating, instead of up to 2 hours later."
     }
    ]
   },

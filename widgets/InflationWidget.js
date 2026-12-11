@@ -1084,6 +1084,36 @@ function saveStore(s) {
   }
 }
 // FRED's release calendar for a series: past and upcoming dates
+// FRED loads next year's release dates late (in December it can have none yet). Until
+// it does, guess the next date from the release's own rhythm: weekly or faster, the
+// usual gap; monthly or slower, the release's usual weekday in the same week of the
+// month as a year earlier (the 2nd Friday of January, say). Dates are "YYYY-MM-DD".
+function schedGuess(dates, today) {
+  const past = (dates || []).filter((d) => d <= today);
+  if (past.length < 4) return null;
+  const ms = (d) => Date.parse(d + "T12:00:00Z"), iso = (t) => new Date(t).toISOString().slice(0, 10), last = past[past.length - 1];
+  const gaps = [];
+  for (let i = Math.max(1, past.length - 8); i < past.length; i++) gaps.push(Math.round((ms(past[i]) - ms(past[i - 1])) / 864e5));
+  gaps.sort((a, b) => a - b);
+  const gap = gaps[Math.floor(gaps.length / 2)];
+  if (gap <= 10) {
+    let t = ms(last) + gap * 864e5;
+    while (t <= ms(today)) t += gap * 864e5;
+    while (new Date(t).getUTCDay() === 0 || new Date(t).getUTCDay() === 6) t += 864e5;
+    return iso(t);
+  }
+  const cnt = [0, 0, 0, 0, 0, 0, 0];
+  past.slice(-12).forEach((d) => cnt[new Date(ms(d)).getUTCDay()]++);
+  const wd = cnt.indexOf(Math.max.apply(null, cnt));
+  const mi = +last.slice(0, 4) * 12 + (+last.slice(5, 7) - 1) + Math.max(1, Math.round(gap / 30.4)), y = Math.floor(mi / 12), m0 = mi % 12;
+  const ago = past.filter((d) => +d.slice(0, 4) === y - 1 && +d.slice(5, 7) === m0 + 1).pop();
+  const n = Math.ceil((ago ? +ago.slice(8, 10) : +last.slice(8, 10)) / 7);
+  const d = new Date(Date.UTC(y, m0, 1));
+  while (d.getUTCDay() !== wd) d.setUTCDate(d.getUTCDate() + 1);
+  d.setUTCDate(d.getUTCDate() + 7 * (n - 1));
+  if (d.getUTCMonth() !== m0) d.setUTCDate(d.getUTCDate() - 7);
+  return iso(d.getTime());
+}
 async function releaseDates(seriesId) {
   try {
     const base = "https://api.stlouisfed.org/fred";
@@ -1242,6 +1272,13 @@ function schedule(s) {
     const past = (dates || []).filter((d) => d <= today), fut = (dates || []).filter((d) => d > today);
     const lastRel = past[past.length - 1], next = fut[0];
     const r = { key, name, every, last: latestM ? mLabel(latestM) : "–", main: next ? `${ctDay(next)}${time ? ", " + time : ""}` : "not scheduled", sub: "", late: false, sort: next || "9999" };
+    // no future date on FRED's calendar yet: an estimate, shown as "about"
+    const g = !next ? schedGuess(dates, today) : null;
+    if (g) {
+      r.sort = g;
+      if (g > today) { r.main = `about ${ctDay(g)}`; if (time) r.sub = `usually ${time}`; }
+      else { const d = daysBetween(g, today); r.main = d < 1 ? "due now" : `${plural(d, "day")} late`; r.sub = `was due about ${ctDay(g)}`; r.late = d >= 1; if (r.late) r.why = why(srcKey, extra); }
+    }
     if (lastRel && latestM && lag != null && latestM < mStr(mIdx(lastRel.slice(0, 7)) - lag)) {
       const d = daysBetween(lastRel, today);
       r.late = true;

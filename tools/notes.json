@@ -1,6 +1,10 @@
 {
  "MortgageSpreadWidget.js": [
   {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
+  {
    "d": "2026-11-30",
    "t": "The end-of-line values on the forecast charts now say whose forecast they are: \u201cMBA 4.9%\u201d and \u201cPros 4.78%\u201d (the Philadelphia Fed's professional forecasters)."
   },
@@ -50,6 +54,10 @@
   }
  ],
  "MarketRateWidget.js": [
+  {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
   {
    "d": "2026-11-29",
    "t": "Consumer expectations get the same treatment: only the newest NY Fed survey is labeled on the forecast chart, and a second table shows how expectations moved from survey to survey."
@@ -122,6 +130,10 @@
   }
  ],
  "Sofr30Widget.js": [
+  {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
   {
    "d": "2026-12-07",
    "t": "The excess-liquidity key is back to five simple patterns set by the teal line (building, on hand, draining, reserves refilling, none left), each with a one-liner. Glyphs show teal only, with a purple arrow where reserves matter; the PDF key is a list again."
@@ -254,6 +266,10 @@
   }
  ],
  "NewConstructionWidget.js": [
+  {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
   {
    "d": "2026-11-23",
    "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
@@ -541,6 +557,10 @@
  ],
  "BorrowerCreditWidget.js": [
   {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
+  {
    "d": "2026-11-23",
    "t": "Fixes the black screen: if iOS drops the full-screen page, it redraws itself (twice at most) with a small gray note saying so. Background refreshes now start a couple of seconds after the page appears, so it draws first."
   },
@@ -658,6 +678,10 @@
   }
  ],
  "UnemploymentWidget.js": [
+  {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
   {
    "d": "2026-12-01",
    "t": "Recession odds and expected job loss now label only the newest survey, with tables (one line on the PDF) showing how the forecasters' odds and workers' worry have moved."
@@ -782,6 +806,10 @@
   }
  ],
  "InflationWidget.js": [
+  {
+   "d": "2026-12-10",
+   "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
+  },
   {
    "d": "2026-12-01",
    "t": "Fed odds: the bars are gone. Pick any upcoming meeting with the chips (or tap it on the expected-rate chart) to see how its odds have moved since the last meeting, as the total move from today's range. The PDF shows the meeting you picked."
