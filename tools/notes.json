@@ -812,6 +812,10 @@
  "InflationWidget.js": [
   {
    "d": "2026-12-11",
+   "t": "Signal cards reordered so cousins sit together: Short-run expectations (renamed from What people expect) and Long-run expectations first, then the volatile pair, food and oil, then the rest. The PDF scorecard follows."
+  },
+  {
+   "d": "2026-12-11",
    "t": "The first chart has new chips for Core CPI, PCE and Core PCE: tap to overlay them (the PDF draws whatever is on), with a color-coded note on what each measure is. The Fed-odds table and chart now read correctly in the days after a meeting, when FRED is still a day behind."
   },
   {

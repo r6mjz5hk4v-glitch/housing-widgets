@@ -16,7 +16,7 @@ function setting(key, fallback) {
 // by a simple rule; the verdict is which way most of them point (not a forecast).
 // Home screen: the verdict and how many signals agree. Tap for the full view:
 // the Fed's calendar (FOMC meetings, minutes, Board speeches), release schedule,
-// the scorecard (tap a signal for its chart; "What people expect" shows each
+// the scorecard (tap a signal for its chart; "Short-run expectations" shows each
 // group and the forecasts forward: economists, Fannie Mae, the market model and
 // the Fed's projections), inflation now vs what people expect, every source
 // under Details, and Share as PDF (two slides).
@@ -1473,7 +1473,7 @@ function signals(s) {
   const ex = expBlend(s), exL = L(ex);
   if (cpi && exL) {
     const d = exL.v - cpi.v, dir = dirOf(d, 0.3);
-    add({ key: "exp", name: "What people expect", m: exL.m, value: pct1(exL.v), d, thr: 0.3, dir,
+    add({ key: "exp", name: "Short-run expectations", m: exL.m, value: pct1(exL.v), d, thr: 0.3, dir,
       note: dir > 0 ? `More than inflation now (${pct1(cpi.v)}): people expect it to rise` : dir < 0 ? `Less than inflation now (${pct1(cpi.v)}): people expect it to ease` : `About where inflation is now (${pct1(cpi.v)})`,
       short: dir > 0 ? "People Expect More Inflation Than Now" : dir < 0 ? "People Expect Less Inflation Than Now" : "People Expect About the Inflation We Have",
       what: "Solid lines are the past: what each group expected for the next 12 months at the time, and their average. Past the Today line, in the shaded area, dotted lines are forecasts of CPI vs a year earlier: economists (Philadelphia Fed survey, quarter by quarter), Fannie Mae's monthly forecast, and the market model's path year by year. Dots are the Fed's own projections for each year-end (PCE prices, which run a bit below CPI). Tap a name to hide or show it.",
@@ -1552,6 +1552,10 @@ function signals(s) {
       what: "The NY Fed's Global Supply Chain Pressure Index: 0 is normal; +1 is unusually tight (one standard deviation above normal).",
       lines: [{ k: "gscpi", label: "Supply-chain pressure", col: "#FF9F0A", w: 2.2 }], unit: "sd", target: 0 });
   }
+  // the order the cards show in: the two expectations (cousins), then the volatile pair (food,
+  // energy), then the rest; anything else goes last
+  const ORDER = ["exp", "lr", "food", "oil", "wages", "goods", "rent", "supply"], rank = (x) => { const i = ORDER.indexOf(x.key); return i < 0 ? ORDER.length : i; };
+  out.sort((a, b) => rank(a) - rank(b));
   const up = out.filter((x) => x.dir > 0).length, down = out.filter((x) => x.dir < 0).length, n = out.length;
   const dir = down - up >= 2 ? -1 : up - down >= 2 ? 1 : 0;
   const verdict = dir < 0 ? "Heading down" : dir > 0 ? "Heading up" : "Holding steady";
@@ -2285,7 +2289,7 @@ function renderAll() {
   drawCharts();
   renderTables();
   el("note").textContent = "How the scorecard works: each signal points up, down or sideways by a simple rule, and the verdict is whichever way at least two more signals point. It's a way to read the data, not a forecast. " +
-    "Food and goods: the past year's rise now vs 6 months ago (sideways within 0.3 points). What people expect: the average next-year expectation vs CPI now (within 0.3). Wages: now vs 6 months ago (within 0.2). Oil: up or down more than 5% from a year ago. " +
+    "Food and goods: the past year's rise now vs 6 months ago (sideways within 0.3 points). Short-run expectations: the average next-year expectation vs CPI now (within 0.3). Wages: now vs 6 months ago (within 0.2). Oil: up or down more than 5% from a year ago. " +
     "Rents on new leases: vs rent in CPI (within 0.5). Long-run expectations: now vs a year ago (within 0.2). Supply chains: more than half a standard deviation from normal. " +
     "Sources: University of Michigan Surveys of Consumers; New York Fed Survey of Consumer Expectations and Global Supply Chain Pressure Index; Philadelphia Fed Survey of Professional Forecasters; Cleveland Fed inflation expectations; Federal Reserve projections; BLS (CPI, pay, wage costs, import prices); Atlanta Fed Wage Growth Tracker; EIA (oil, gasoline, natural gas); BEA (PCE); Zillow Observed Rent Index. Most via FRED." +
     (D.umichFromFred ? " Michigan's own table didn't load, so its line is FRED's copy, a month behind." : "") +
