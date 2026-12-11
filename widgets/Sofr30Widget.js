@@ -2343,8 +2343,14 @@ function futModel() {
   if (!X || !X.path || !XB.on || !XB.on.k.length) return null;
   var last = D.pts[N - 1], lastT = tOf(last.date);
   var meets = X.path.meetings.filter(function (m) { return m.date >= last.date; });
+  // the newest meeting that has happened: a step of its own if the data hasn't caught up with it,
+  // and today's rate averages only the days after it
+  var lm = X.path.last && X.path.last.date ? X.path.last : null;
+  var recent = XB.on.k.filter(function (d) { return d <= last.date; });
+  if (lm && lm.date >= last.date) meets = [lm].concat(meets);
+  else if (lm) { var aft = recent.filter(function (d) { return d > lm.date; }); if (aft.length) recent = aft; }
+  recent = recent.slice(-5);
   if (!meets.length) return null;
-  var recent = XB.on.k.filter(function (d) { return d <= last.date; }).slice(-5);
   var cur = recent.reduce(function (t, d) { return t + XB.on.o[d]; }, 0) / Math.max(1, recent.length);
   // the part ahead covers as much time as the history on screen, up to a year: one calendar scale
   var histSpan = lastT - tOf(D.pts[win.a].date), endT = lastT + Math.max(7 * DAY, Math.min(365 * DAY, histSpan));
@@ -3351,8 +3357,9 @@ async function zqCloses(ym) {
   throw new Error(`${sym}: ${String((last && last.message) || last).slice(0, 60)}`);
 }
 // expected effective rate after each meeting, from one day's prices (FedWatch's method)
-function zqPath(px, effr, meetings, today) {
-  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set(meetings.map((d) => d.slice(0, 7)));
+// all: every meeting, past ones too (a month that had a meeting isn't a clean read of the rate)
+function zqPath(px, effr, meetings, today, all) {
+  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set((all || meetings).map((d) => d.slice(0, 7)));
   let start = null;
   const out = [];
   for (const d of meetings) {
@@ -3369,6 +3376,22 @@ function zqPath(px, effr, meetings, today) {
 }
 function onOrBefore(by, day) { let best = null; for (const k of Object.keys(by)) if (k <= day && (!best || k > best)) best = k; return best ? { day: best, v: by[best] } : null; }
 function pairsBy(arr) { const by = {}; (arr || []).forEach((p) => { by[p[0]] = p[1]; }); return by; }
+// the effective rate after the newest meeting that has happened: FRED's own number once a
+// day after the meeting has posted; until then (FRED runs a day behind) solved from the
+// futures contract for the meeting's month, the same way the path ahead is worked out
+function zqPost(px, effrBy, meets, day) {
+  const e = onOrBefore(effrBy, day);
+  if (!e) return null;
+  const lm = meets.filter((d) => d <= day).pop();
+  if (!lm || e.day > lm) return { effr: e.v, meet: lm || null, solved: false };
+  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set(meets.map((d) => d.slice(0, 7)));
+  const ym = lm.slice(0, 7), N = ymDays(ym), dd = +lm.slice(8, 10), nx = ymNext(ym);
+  let post = null;
+  if (N - dd < 8 && !mset.has(nx) && implied(nx) != null) post = implied(nx); // late in the month: the next month's contract is cleaner
+  else if (implied(ym) != null && N > dd) post = (implied(ym) - e.v * dd / N) / ((N - dd) / N);
+  else if (!mset.has(nx) && implied(nx) != null) post = implied(nx);
+  return post == null ? { effr: e.v, meet: lm, solved: false } : { effr: Math.round(post * 1000) / 1000, meet: lm, solved: true };
+}
 async function getPath(ex) {
   const F = ex.fomc, ser = ex.ser || {};
   if (!F || !F.meetings || !F.meetings.length) throw new Error("needs the FOMC calendar first");
@@ -3395,9 +3418,9 @@ async function getPath(ex) {
     const px = {};
     let latest = null;
     Object.entries(closes).forEach(([ym, by]) => { const c = onOrBefore(by, day); if (c) { px[ym] = c.v; if (!latest || c.day > latest) latest = c.day; } });
-    const e = onOrBefore(effrBy, day);
-    if (!latest || !e) return null;
-    return { day: latest, m: zqPath(px, e.v, meets.filter((d) => d > latest).slice(0, PATH_MEETINGS + 2), latest) };
+    const P = latest ? zqPost(px, effrBy, meets, latest) : null;
+    if (!latest || !P) return null;
+    return { day: latest, P, m: zqPath(px, P.effr, meets.filter((d) => d > latest).slice(0, PATH_MEETINGS + 2), latest, meets) };
   };
   const now = asOf(today);
   if (!now || !now.m.length) throw new Error("couldn't work out the path from the futures prices");
@@ -3406,6 +3429,8 @@ async function getPath(ex) {
   return {
     at: Date.now(), day: now.day, pxAt: ZQ_PX_AT || null, spread: Math.round(spread * 1000) / 1000, spreadDays: both.length,
     wkDay: wk && wk.day, moDay: mo && mo.day, missing: missing.slice(0, 3),
+    // the newest meeting that has happened, and the rate after it (the path steps up or down the next day)
+    last: now.P.meet ? { date: now.P.meet, effr: now.P.effr, sofr: Math.round((now.P.effr + spread) * 1000) / 1000, solved: now.P.solved } : null,
     meetings: now.m.slice(0, PATH_MEETINGS).map((x) => ({ date: x.date, effr: x.effr, sofr: Math.round((x.effr + spread) * 1000) / 1000, wk: at(wk, x.date), mo: at(mo, x.date) })),
   };
 }
@@ -3467,14 +3492,18 @@ function facePath(hist) {
   const ex = extraRead(), p = ex.path, on = ex.ser && ex.ser.on;
   if (!p || !p.meetings || !on || !on.length || !hist.length || Date.now() - p.at > 3 * 864e5) return null;
   const last = hist[hist.length - 1], tOf = (d) => Date.parse(d + "T12:00:00Z"), DAY = 864e5, lastT = tOf(last.date);
-  const meets = p.meetings.filter((m) => m.date >= last.date).slice(0, 2);
+  let meets = p.meetings.filter((m) => m.date >= last.date).slice(0, 2);
+  // the newest meeting that has happened, if the data hasn't caught up with it yet
+  const lm = p.last && p.last.date ? p.last : null;
+  if (lm && lm.date >= last.date) meets = [lm].concat(meets);
   if (!meets.length) return null;
   const endT = tOf(meets[meets.length - 1].date) + 21 * DAY;
   const by = {};
   on.forEach((q) => { by[q[0]] = q[1]; });
   const keys = Object.keys(by).sort().filter((d) => d <= last.date);
   if (!keys.length) return null;
-  const recent = keys.slice(-5), cur = recent.reduce((t, d) => t + by[d], 0) / recent.length;
+  const aft = lm && lm.date < last.date ? keys.filter((d) => d > lm.date) : [];
+  const recent = (aft.length ? aft : keys).slice(-5), cur = recent.reduce((t, d) => t + by[d], 0) / recent.length;
   const actual = (t) => { const d = new Date(t).toISOString().slice(0, 10); for (let k = keys.length - 1; k >= 0; k--) if (keys[k] <= d) return by[keys[k]]; return cur; };
   const rateOn = (t) => { if (t <= lastT) return actual(t); let r = cur; meets.forEach((m) => { if (t > tOf(m.date)) r = m.sofr; }); return r; };
   const avgAt = (t) => { let sum = 0; for (let k = 0; k < 30; k++) sum += rateOn(t - k * DAY); return sum / 30; };

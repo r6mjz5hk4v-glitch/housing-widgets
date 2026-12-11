@@ -981,8 +981,9 @@ async function zqCloses(ym) {
 // the odds, meeting by meeting, from futures prices on one day
 // px: { "YYYY-MM": price }, effr: the effective rate that day, lower: the target range's
 // lower bound that day, meetings: decision days after that day, today: that day
-function zqOdds(px, effr, lower, meetings, today) {
-  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set(meetings.map((d) => d.slice(0, 7)));
+// all: every meeting, past ones too (a month that had a meeting isn't a clean read of the rate)
+function zqOdds(px, effr, lower, meetings, today, all) {
+  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set((all || meetings).map((d) => d.slice(0, 7)));
   let dist = { [Math.round(lower * 100)]: 1 }, start = null;
   const out = [];
   for (const d of meetings) {
@@ -1008,6 +1009,22 @@ function zqOdds(px, effr, lower, meetings, today) {
 }
 // a dated series' value on the last day at or before `day`
 function onOrBefore(by, day) { let best = null; for (const k of Object.keys(by)) if (k <= day && (!best || k > best)) best = k; return best ? { day: best, v: by[best] } : null; }
+// the effective rate after the newest meeting that has happened: FRED's own number once a
+// day after the meeting has posted; until then (FRED runs a day behind) solved from the
+// futures contract for the meeting's month, the same way the path ahead is worked out
+function zqPost(px, effrBy, meets, day) {
+  const e = onOrBefore(effrBy, day);
+  if (!e) return null;
+  const lm = meets.filter((d) => d <= day).pop();
+  if (!lm || e.day > lm) return { effr: e.v, meet: lm || null, solved: false };
+  const implied = (ym) => (px[ym] != null ? 100 - px[ym] : null), mset = new Set(meets.map((d) => d.slice(0, 7)));
+  const ym = lm.slice(0, 7), N = ymDays(ym), dd = +lm.slice(8, 10), nx = ymNext(ym);
+  let post = null;
+  if (N - dd < 8 && !mset.has(nx) && implied(nx) != null) post = implied(nx); // late in the month: the next month's contract is cleaner
+  else if (implied(ym) != null && N > dd) post = (implied(ym) - e.v * dd / N) / ((N - dd) / N);
+  else if (!mset.has(nx) && implied(nx) != null) post = implied(nx);
+  return post == null ? { effr: e.v, meet: lm, solved: false } : { effr: Math.round(post * 1000) / 1000, meet: lm, solved: true };
+}
 async function getFedOdds(s) {
   s = s || LIVE_S || readStore();
   const kept = s.fedodds;
@@ -1044,10 +1061,13 @@ async function getFedOdds(s) {
     const px = {};
     let latest = null;
     Object.entries(closes).forEach(([ym, by]) => { const c = onOrBefore(by, day); if (c) { px[ym] = c.v; if (!latest || c.day > latest) latest = c.day; } });
-    const e = onOrBefore(effrBy, day), lo = onOrBefore(lowBy, day), up = onOrBefore(upBy, day);
-    if (!latest || !e || !lo || !up) return null;
+    const lo = onOrBefore(lowBy, day), up = onOrBefore(upBy, day), P = latest ? zqPost(px, effrBy, meets, latest) : null;
+    if (!latest || !P || !lo || !up) return null;
+    // FRED's target range a day behind a meeting: the new one, from the rate after it
+    let lower = lo.v, upper = up.v, guessed = false;
+    if (P.solved && lo.day <= P.meet) { lower = Math.floor((P.effr - 0.02) / 0.25 + 1e-9) * 0.25; upper = lower + 0.25; guessed = true; }
     const after = meets.filter((d) => d > latest); // a meeting on that day is already in its close
-    return { day: latest, effr: e.v, lower: lo.v, upper: up.v, meetings: zqOdds(px, e.v, lo.v, after.slice(0, ODDS_MEETINGS + 2), latest) };
+    return { day: latest, effr: P.effr, lower, upper, guessed, meetings: zqOdds(px, P.effr, lower, after.slice(0, ODDS_MEETINGS + 2), latest, meets) };
   };
   const now = asOf(today);
   if (!now || !now.meetings.length) throw new Error("couldn't work out the odds from the futures prices");
@@ -1069,7 +1089,7 @@ async function getFedOdds(s) {
     o.meetings.forEach((x) => { if (shown.includes(x.date)) m[x.date] = x.dist; });
     if (Object.keys(m).length) hist.push({ d, m });
   });
-  return { at: Date.now(), day: now.day, effr: now.effr, lower: now.lower, upper: now.upper, meetings: now.meetings.slice(0, ODDS_MEETINGS),
+  return { at: Date.now(), day: now.day, effr: now.effr, lower: now.lower, upper: now.upper, rangeGuessed: now.guessed || false, meetings: now.meetings.slice(0, ODDS_MEETINGS),
     week: back(7), month: back(30), hist: { since, meetings: shown, days: hist }, pxAt: ZQ_PX_AT || null, missing: missing.slice(0, 3), err: null };
 }
 
@@ -1764,6 +1784,9 @@ const PAGE_HTML = `<!DOCTYPE html>
   .sig.open .sbody { display:block; }
   .sig.open .chev { transform:rotate(90deg); }
   .what { color:var(--gray); font-size:11.5px; line-height:1.4; margin-top:6px; }
+  .what.xm { font-size:13px; color:#C7C7CC; line-height:1.5; margin-top:10px; }
+  .what.xm p { margin:0 0 7px; }
+  .what.xm b { font-weight:700; }
   .seg { display:flex; gap:6px; margin-top:18px; flex-wrap:wrap; }
   .seg span { padding:6px 12px; border-radius:14px; background:#2C2C2E; color:#E5E5EA; font-size:13px; font-weight:600; }
   .seg span.on { background:#E5E5EA; color:#1C1C1E; }
@@ -1814,7 +1837,15 @@ const PAGE_HTML = `<!DOCTYPE html>
     <div class="bsub" id="sub1"></div>
     <div class="legend" id="leg1"></div>
     <div class="wrap"><svg class="chart" id="c1"></svg><div class="touch" id="tc1"></div></div>
-    <div class="what">Inflation now: consumer prices (CPI) vs a year earlier. Expected next year: the average of consumers, economists and a market-based model. When expectations sit above inflation now, people think it will rise.</div>
+    <div class="what">All lines are prices vs a year earlier. Tap a name above to show or hide its line.</div>
+    <div class="what xm">
+      <p><b style="color:#FFFFFF">Inflation now (CPI)</b>: everything consumers buy, food and energy included. The number in the headlines.</p>
+      <p><b style="color:#64D2FF">Core CPI</b>: CPI without food and energy, which swing with weather and oil. The better read on the underlying trend.</p>
+      <p><b style="color:#BF5AF2">PCE</b>: the Commerce Department's broader measure, and the one the Fed's 2% target is set on. It covers more (health care paid by employers and Medicare, for example) and gives housing far less weight (about 15%, vs about a third in CPI), so it usually runs a few tenths below CPI.</p>
+      <p><b style="color:#30D158">Core PCE</b>: PCE without food and energy. The single number the Fed watches most.</p>
+      <p><b style="color:#FF9F0A">Expected next year</b>: the average of consumers, economists and a market-based model. Above inflation now, people think it will rise.</p>
+      <p><b style="color:#FFFFFF">How to compare them.</b> Headline above core: food and energy are doing the pushing, often for a while only. Core rising: it's spreading into everything else. CPI well above PCE: usually housing.</p>
+    </div>
   </div>
 
   <details id="details">
@@ -1828,7 +1859,7 @@ const PAGE_HTML = `<!DOCTYPE html>
 window.onerror = function (m, src, line) { window.__drawn = true; var e = document.getElementById("status"); if (e) e.textContent = "Page error: " + m + " (line " + line + ")"; };
 var D = __DATA__;
 var MON = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
-var PRESET = 60, VIEW = null, CUR = null, GEO = {}, OPEN = {}, HIDE = {};
+var PRESET = 60, VIEW = null, CUR = null, GEO = {}, OPEN = {}, HIDE = { ccpi: true, pce: true, cpce: true }; // core and PCE start off: tap their chips to overlay
 var SW = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 function dayName(d) { var t = new Date(d + "T12:00:00Z"); return SW[t.getUTCDay()] + " " + MON[t.getUTCMonth()] + " " + t.getUTCDate(); }
 function todayI() { return D.today ? idx(D.today.slice(0, 7)) : endAll(); }
@@ -1846,9 +1877,10 @@ function quarterOf(m) { return "Q" + Math.ceil(+m.slice(5, 7) / 3) + " " + m.sli
 function SG() { return (D.sig && D.sig.list) || []; }
 
 // the charts: the main one, and one per signal (drawn when its row is open)
-var MAIN = [{ k: "cpi", label: "Inflation now", col: "#FFFFFF", w: 2.4 }, { k: "exp", label: "Expected next year", col: "#FF9F0A", w: 2.2 }];
+var MAIN = [{ k: "cpi", label: "Inflation now (CPI)", col: "#FFFFFF", w: 2.4 }, { k: "exp", label: "Expected next year", col: "#FF9F0A", w: 2.2 },
+  { k: "ccpi", label: "Core CPI", col: "#64D2FF", w: 1.8 }, { k: "pce", label: "PCE", col: "#BF5AF2", w: 1.8 }, { k: "cpce", label: "Core PCE", col: "#30D158", w: 1.8 }];
 function charts() {
-  var out = [{ id: "c1", leg: "leg1", sub: "sub1", lines: MAIN }];
+  var out = [{ id: "c1", leg: "leg1", sub: "sub1", lines: MAIN, chips: true }];
   SG().forEach(function (sg, n) {
     if (!OPEN[sg.key]) return;
     out.push({ id: "g" + n, leg: "gl" + n, sub: "gs" + n, lines: sg.lines, target: sg.target, unit: sg.unit, h: sg.future ? 220 : 150, chips: sg.chips, future: sg.future });

@@ -131,6 +131,10 @@
  ],
  "Sofr30Widget.js": [
   {
+   "d": "2026-12-11",
+   "t": "The dotted expected path (chart and widget face) now steps up or down the day after a Fed meeting instead of waiting for the next one, even before FRED posts the new rates."
+  },
+  {
    "d": "2026-12-10",
    "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
   },
@@ -806,6 +810,10 @@
   }
  ],
  "InflationWidget.js": [
+  {
+   "d": "2026-12-11",
+   "t": "The first chart has new chips for Core CPI, PCE and Core PCE: tap to overlay them (the PDF draws whatever is on), with a color-coded note on what each measure is. The Fed-odds table and chart now read correctly in the days after a meeting, when FRED is still a day behind."
+  },
   {
    "d": "2026-12-10",
    "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
