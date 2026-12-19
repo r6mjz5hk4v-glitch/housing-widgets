@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""Home sizes over time, new vs existing, for the Home Size widget.
+
+Reads four public sources, works out how many homes fall in each size bucket, and writes
+one small JSON file the phone downloads (from the repo's "data" branch):
+
+1. Census Survey of Construction public-use microdata (SOC PUF): every new single-family
+   home in the survey, with its square feet, start and completion dates and a weight. From
+   it: new homes STARTED and COMPLETED each year, by size bucket (weighted).
+2. Census Characteristics of New Housing, the published table of new homes completed by
+   square feet (the official numbers; used to check the microdata totals).
+3. American Housing Survey public-use files (AHS PUF, every other year): every existing home
+   in the sample with its size category. From it: all single-family homes, existing homes
+   bought by recent movers (a stand-in for existing-home sales), and vacant homes for sale.
+4. Realtor.com's national inventory history: the median size of homes listed, each month.
+
+Each file is read only when it changed (the results are kept in --cache). Everything the
+script saw (columns, codes, counts) also goes in --probe, so a source that changes its
+layout can be fixed from the run's output. Nothing is guessed: a file without the columns
+it needs is reported, not counted. Python standard library, plus xlrd for Census's old
+Excel files when it's installed.
+"""
+import argparse, csv, html, io, json, os, re, sys, tempfile, time, urllib.error, urllib.parse, urllib.request, zipfile
+from datetime import datetime, timezone
+
+UA = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36 housing-widgets"
+SOC_PAGE = "https://www.census.gov/construction/chars/microdata.html"
+CHARS_XLS = {
+    "completed": "https://www.census.gov/construction/chars/xls/squarefeet_cust.xls",
+    "sold": "https://www.census.gov/construction/chars/xls/soldsquarefeet_cust.xls",
+}
+AHS_DIR = "https://www2.census.gov/programs-surveys/ahs/{y}/"
+RDC_CSV = "https://econdata.s3-us-west-2.amazonaws.com/Reports/Core/RDC_Inventory_Core_Metrics_Country_History.csv"
+
+# the AHS size categories (UNITSIZE, 2015 on); new homes are put in the same buckets
+EDGES = [0, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 10 ** 9]
+LABELS = ["Under 500", "500-749", "750-999", "1,000-1,499", "1,500-1,999", "2,000-2,499", "2,500-2,999", "3,000-3,999", "4,000+"]
+
+LOG = []
+
+
+def say(*a):
+    s = " ".join(str(x) for x in a)
+    print(s, flush=True)
+    LOG.append(s)
+
+
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def request(url, method="GET", tries=3, timeout=120):
+    last = None
+    for k in range(tries):
+        try:
+            req = urllib.request.Request(url, method=method, headers={"User-Agent": UA, "Accept": "*/*"})
+            return urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            last = f"HTTP {e.code}"
+            if e.code in (403, 404, 410):
+                break
+        except Exception as e:
+            last = str(e)
+        time.sleep(5 * (k + 1))
+    raise RuntimeError(f"couldn't download {url}: {last}")
+
+
+def get_text(url):
+    with request(url) as r:
+        return r.read().decode("utf-8", "replace")
+
+
+def head(url):
+    """what identifies this version of a file: Last-Modified, ETag, size"""
+    try:
+        with request(url, method="HEAD", tries=2, timeout=60) as r:
+            h = r.headers
+            return {"lastModified": h.get("Last-Modified"), "etag": h.get("ETag"), "size": h.get("Content-Length")}
+    except Exception as e:
+        return {"err": str(e)}
+
+
+def download(url, max_mb=900):
+    """to a temp file; returns (path, headers)"""
+    with request(url, timeout=600) as r:
+        hdr = {"lastModified": r.headers.get("Last-Modified"), "etag": r.headers.get("ETag"), "size": r.headers.get("Content-Length")}
+        fd, p = tempfile.mkstemp()
+        n = 0
+        with os.fdopen(fd, "wb") as f:
+            while True:
+                b = r.read(1 << 20)
+                if not b:
+                    break
+                n += len(b)
+                if n > max_mb << 20:
+                    raise RuntimeError(f"{url} is over {max_mb} MB")
+                f.write(b)
+    return p, hdr
+
+
+def same_version(a, b):
+    if not a or not b or a.get("err") or b.get("err"):
+        return False
+    keys = [k for k in ("etag", "lastModified", "size") if a.get(k) and b.get(k)]
+    return bool(keys) and all(a[k] == b[k] for k in keys)
+
+
+def links(page_url, text, pattern):
+    out = []
+    for m in re.finditer(r'href\s*=\s*["\']([^"\']+)["\']', text, re.I):
+        u = urllib.parse.urljoin(page_url, html.unescape(m.group(1)))
+        if re.search(pattern, u, re.I) and u not in out:
+            out.append(u)
+    return out
+
+
+def bucket(sqft):
+    for i in range(len(EDGES) - 1):
+        if EDGES[i] <= sqft < EDGES[i + 1]:
+            return i
+    return None
+
+
+def clean(v):
+    """AHS writes codes as quoted strings: "'1'" -> "1" """
+    return str(v).strip().strip("'").strip('"').strip()
+
+
+def num(v):
+    try:
+        return float(clean(v).replace(",", ""))
+    except Exception:
+        return None
+
+
+def find_col(cols, names):
+    up = {c.strip().strip('"').upper(): c for c in cols}
+    for n in names:
+        if n in up:
+            return up[n]
+    return None
+
+
+def csv_members(zpath):
+    with zipfile.ZipFile(zpath) as z:
+        return [i for i in z.infolist() if i.filename.lower().endswith(".csv")]
+
+
+def open_csv(zpath, member):
+    z = zipfile.ZipFile(zpath)
+    f = io.TextIOWrapper(z.open(member), encoding="latin-1", newline="")
+    return z, csv.DictReader(f)
+
+
+def profile(reader, cols_of_interest, limit_rows=None):
+    """value counts (top 25) for a few columns, plus the first rows"""
+    counts = {c: {} for c in cols_of_interest if c}
+    first = []
+    n = 0
+    for row in reader:
+        n += 1
+        if len(first) < 3:
+            first.append({k: row[k] for k in list(row)[:60]})
+        for c in counts:
+            v = clean(row.get(c, ""))
+            d = counts[c]
+            if v in d or len(d) < 400:
+                d[v] = d.get(v, 0) + 1
+        if limit_rows and n >= limit_rows:
+            break
+    top = {c: sorted(d.items(), key=lambda x: -x[1])[:25] for c, d in counts.items()}
+    return n, first, top
+
+
+# ---------------------------------------------------------------- 1. SOC microdata
+SOC_SQFT = ["SQFS", "SQFT", "FSQFS", "SQFTS"]
+SOC_WT = ["WEIGHT", "FNLWGT", "WGT", "FINALWT", "WT"]
+SOC_STRT = ["STRT", "START", "STARTDATE", "STRTDATE", "STRT_DATE"]
+SOC_COMP = ["COMP", "COMPDATE", "COMPLETE", "COMP_DATE", "CMPL"]
+SOC_TYPE = ["TYPE", "CAT", "STRUCTURE", "BLDG"]
+
+
+def soc_year(v):
+    """SOC dates are YYYYMM (or YYYY); 0 or blank = not yet"""
+    s = clean(v)
+    if not re.match(r"^\d{4,6}$", s):
+        return None
+    y = int(s[:4])
+    return y if 1990 <= y <= 2100 else None
+
+
+def read_soc(zpath, probe):
+    out = {"starts": {}, "completions": {}, "rows": 0}
+    for m in csv_members(zpath):
+        z, rd = open_csv(zpath, m)
+        cols = rd.fieldnames or []
+        sq, wt, st, cp, ty = (find_col(cols, x) for x in (SOC_SQFT, SOC_WT, SOC_STRT, SOC_COMP, SOC_TYPE))
+        info = {"member": m.filename, "columns": cols[:200], "found": {"sqft": sq, "weight": wt, "start": st, "completion": cp, "type": ty}}
+        if not (sq and wt and (st or cp)):
+            z.close()
+            z, rd = open_csv(zpath, m)
+            n, first, top = profile(rd, [c for c in cols[:40]], limit_rows=20000)
+            info.update({"rows_seen": n, "first": first, "top": top, "skipped": "no square-feet, weight or date column"})
+            probe.append(info)
+            z.close()
+            continue
+        z.close()
+        z, rd = open_csv(zpath, m)
+        n, first, top = profile(rd, [sq, wt, st, cp, ty], limit_rows=50000)
+        info.update({"first": first, "top": {k: v[:15] for k, v in top.items()}})
+        z.close()
+        z, rd = open_csv(zpath, m)
+        bad = 0
+        for row in rd:
+            out["rows"] += 1
+            s, w = num(row.get(sq)), num(row.get(wt))
+            if s is None or w is None or s <= 0 or w <= 0:
+                bad += 1
+                continue
+            b = bucket(s)
+            if b is None:
+                bad += 1
+                continue
+            for key, col in (("starts", st), ("completions", cp)):
+                if not col:
+                    continue
+                y = soc_year(row.get(col))
+                if y is None:
+                    continue
+                d = out[key].setdefault(str(y), {"w": [0.0] * len(LABELS), "n": 0, "sqft_w": 0.0})
+                d["w"][b] += w
+                d["n"] += 1
+                d["sqft_w"] += s * w
+        z.close()
+        info["rows"], info["unusable_rows"] = out["rows"], bad
+        probe.append(info)
+    return out
+
+
+def soc(cache, probe):
+    say("SOC microdata: reading", SOC_PAGE)
+    page = get_text(SOC_PAGE)
+    files = links(SOC_PAGE, page, r"\.(zip|csv)(\?|$)")
+    probe["soc_links"] = files
+    files = [u for u in files if re.search(r"puf|soc|micro", u, re.I)] or files
+    say(f"  {len(files)} file links")
+    seen = cache.setdefault("soc_files", {})
+    probe["soc_files"] = []
+    for u in files:
+        h = head(u)
+        if u in seen and same_version(seen[u].get("hdr"), h) and "res" in seen[u]:
+            continue
+        say("  reading", u)
+        try:
+            p, hdr = download(u)
+            items = []
+            res = read_soc(p, items) if zipfile.is_zipfile(p) else {"err": "not a zip"}
+            os.remove(p)
+            seen[u] = {"hdr": hdr if not h.get("err") else hdr, "res": res, "at": now_iso()}
+            probe["soc_files"].append({"url": u, "items": items, "rows": res.get("rows")})
+        except Exception as e:
+            seen[u] = {"hdr": h, "err": str(e), "at": now_iso()}
+            probe["soc_files"].append({"url": u, "err": str(e)})
+            say("   ", e)
+    # one series per year: the file with the most rows for that year wins (files can overlap)
+    series = {"starts": {}, "completions": {}}
+    for u, rec in seen.items():
+        if u not in files:
+            continue
+        r = rec.get("res") or {}
+        for key in series:
+            for y, d in (r.get(key) or {}).items():
+                if y not in series[key] or d["n"] > series[key][y]["n"]:
+                    series[key][y] = dict(d, file=u)
+    return series, {u: {k: v for k, v in seen[u].items() if k != "res"} for u in files if u in seen}
+
+
+# ---------------------------------------------------------------- 2. CHARS published table
+def chars(cache, probe):
+    try:
+        import xlrd
+    except ImportError:
+        probe["chars"] = "xlrd not installed"
+        return {}
+    out = {}
+    for key, u in CHARS_XLS.items():
+        try:
+            p, hdr = download(u, max_mb=20)
+            book = xlrd.open_workbook(p)
+            sh = book.sheet_by_index(0)
+            rows = [[str(sh.cell_value(r, c)).strip() for c in range(sh.ncols)] for r in range(sh.nrows)]
+            os.remove(p)
+            probe.setdefault("chars", {})[key] = {"sheets": book.sheet_names(), "rows": rows[:120]}
+            # the header row has "Under ..." in it; data rows start with a year
+            hi = next((i for i, r in enumerate(rows) if any(re.match(r"(?i)under\s+[\d,]+", c) for c in r)), None)
+            table = []
+            if hi is not None:
+                hdrs = rows[hi]
+                for r in rows[hi + 1:]:
+                    m = re.match(r"^(\d{4})(\.0)?$", r[0])
+                    if m:
+                        table.append([int(m.group(1))] + [num(c) for c in r[1:]])
+                out[key] = {"header": hdrs, "rows": table, "hdr": hdr}
+            else:
+                out[key] = {"err": "no header row with 'Under ...' found", "hdr": hdr}
+        except Exception as e:
+            out[key] = {"err": str(e)}
+            say("  CHARS", key, e)
+    return out
+
+
+# ---------------------------------------------------------------- 3. AHS
+AHS_COLS = ["UNITSIZE", "TENURE", "BLD", "WEIGHT", "HHMOVE", "YRBUILT", "INTSTATUS", "VACANCY", "MARKETVAL", "CONDO", "NEWHOUSE"]
+
+
+def ahs_year(y, cache, probe):
+    d = AHS_DIR.format(y=y)
+    try:
+        listing = get_text(d)
+    except Exception as e:
+        return None, f"no directory: {e}"
+    zips = links(d, listing, r"\.zip$")
+    cand = [u for u in zips if re.search(r"national", urllib.parse.unquote(u), re.I) and re.search(r"csv", urllib.parse.unquote(u), re.I) and re.search(r"puf", urllib.parse.unquote(u), re.I)]
+    probe.setdefault("ahs_dirs", {})[str(y)] = {"zips": zips, "picked": cand}
+    if not cand:
+        return None, "no national CSV PUF zip in the directory"
+    u = sorted(cand)[-1]  # the newest version (v1.1 after v1.0)
+    h = head(u)
+    seen = cache.setdefault("ahs_files", {})
+    if u in seen and same_version(seen[u].get("hdr"), h) and "res" in seen[u]:
+        return seen[u]["res"], None
+    say("  AHS reading", u)
+    p, hdr = download(u)
+    members = csv_members(p)
+    hh = next((m for m in members if re.search(r"household", m.filename, re.I)), None) or (members[0] if members else None)
+    if not hh:
+        os.remove(p)
+        return None, "no CSV in the zip"
+    z, rd = open_csv(p, hh)
+    cols = rd.fieldnames or []
+    found = {c: find_col(cols, [c]) for c in AHS_COLS}
+    z.close()
+    z, rd = open_csv(p, hh)
+    n, first, top = profile(rd, [found[c] for c in AHS_COLS if found[c] and c not in ("WEIGHT", "MARKETVAL")])
+    z.close()
+    probe.setdefault("ahs_files", {})[str(y)] = {"url": u, "member": hh.filename, "members": [m.filename for m in members], "columns": cols[:400], "found": found, "rows": n, "first": [{k: r.get(k) for k in AHS_COLS if k in r} for r in first], "top": top}
+    if not (found["UNITSIZE"] and found["WEIGHT"]):
+        os.remove(p)
+        return None, "no UNITSIZE or WEIGHT column"
+    res = {"rows": n, "groups": {}}
+
+    def add(g, b, w):
+        d = res["groups"].setdefault(g, {"w": [0.0] * len(LABELS), "n": 0, "unsized_w": 0.0})
+        if b is None:
+            d["unsized_w"] += w
+        else:
+            d["w"][b] += w
+            d["n"] += 1
+
+    z, rd = open_csv(p, hh)
+    for row in rd:
+        w = num(row.get(found["WEIGHT"]))
+        if not w or w <= 0:
+            continue
+        us = clean(row.get(found["UNITSIZE"], ""))
+        b = int(us) - 1 if re.match(r"^[1-9]$", us) else None
+        bld = clean(row.get(found["BLD"], "")) if found["BLD"] else ""
+        ten = clean(row.get(found["TENURE"], "")) if found["TENURE"] else ""
+        ist = clean(row.get(found["INTSTATUS"], "")) if found["INTSTATUS"] else ""
+        vac = clean(row.get(found["VACANCY"], "")) if found["VACANCY"] else ""
+        mv = num(row.get(found["HHMOVE"])) if found["HHMOVE"] else None
+        yb = num(row.get(found["YRBUILT"])) if found["YRBUILT"] else None
+        sf = bld in ("02", "03", "2", "3")  # one-unit detached or attached
+        if not sf:
+            continue
+        add("sf_all", b, w)
+        if ist == "1":  # occupied
+            add("sf_occupied", b, w)
+            if ten == "1":
+                add("sf_owner", b, w)
+                # bought in the 2 years before the survey, in a home built at least 3 years before it
+                if mv and y - 2 <= mv <= y and yb and yb <= y - 3:
+                    add("sf_recent_buyers_existing", b, w)
+        elif ist == "3":  # vacant
+            add("sf_vacant_" + (vac or "x"), b, w)
+    z.close()
+    os.remove(p)
+    seen[u] = {"hdr": hdr, "res": res, "at": now_iso()}
+    return res, None
+
+
+def ahs(cache, probe):
+    out, errs = {}, {}
+    this = datetime.now(timezone.utc).year
+    for y in range(2015, this + 1, 2):
+        try:
+            r, e = ahs_year(y, cache, probe)
+        except Exception as ex:
+            r, e = None, str(ex)
+        if r:
+            out[str(y)] = r
+        elif e:
+            errs[str(y)] = e
+            say(f"  AHS {y}: {e}")
+    return out, errs
+
+
+# ---------------------------------------------------------------- 4. Realtor.com
+def realtor(probe):
+    p, hdr = download(RDC_CSV, max_mb=50)
+    with open(p, encoding="utf-8-sig", newline="") as f:
+        rd = csv.DictReader(f)
+        cols = rd.fieldnames or []
+        mcol = find_col(cols, ["MONTH_DATE_YYYYMM", "MONTH_DATE"])
+        scol = find_col(cols, ["MEDIAN_SQUARE_FEET"])
+        acol = find_col(cols, ["ACTIVE_LISTING_COUNT"])
+        rows = list(rd)
+    os.remove(p)
+    probe["realtor"] = {"columns": cols, "first": rows[:2], "found": {"month": mcol, "sqft": scol, "active": acol}, "rows": len(rows)}
+    if not (mcol and scol):
+        raise RuntimeError(f"Realtor.com's file has no month or median square feet column (columns: {', '.join(cols[:30])})")
+    pts = []
+    for r in rows:
+        m = re.match(r"^(\d{4})(\d{2})$", clean(r.get(mcol, "")))
+        v = num(r.get(scol))
+        if m and v:
+            pts.append([f"{m.group(1)}-{m.group(2)}", round(v), num(r.get(acol)) if acol else None])
+    pts.sort()
+    return {"months": pts, "hdr": hdr}
+
+
+# ---------------------------------------------------------------- main
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--cache", required=True)
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--probe", required=True)
+    a = ap.parse_args()
+    cache = json.load(open(a.cache)) if os.path.exists(a.cache) else {}
+    old = json.load(open(a.out)) if os.path.exists(a.out) else {}
+    probe = {"at": now_iso()}
+    out = {"v": 1, "built": now_iso(), "labels": LABELS, "edges": EDGES[:-1], "errors": {}}
+
+    def step(name, fn):
+        try:
+            return fn()
+        except Exception as e:
+            out["errors"][name] = str(e)
+            say(f"{name}: {e}")
+            return None
+
+    r = step("soc", lambda: soc(cache, probe))
+    if r:
+        out["soc"], out["socFiles"] = r[0], r[1]
+    r = step("chars", lambda: chars(cache, probe))
+    if r is not None:
+        out["chars"] = r
+    r = step("ahs", lambda: ahs(cache, probe))
+    if r:
+        out["ahs"], ae = r
+        if ae:
+            out["ahsMissing"] = ae
+    r = step("realtor", lambda: realtor(probe))
+    if r:
+        out["realtor"] = r
+    # a source that failed this time keeps its last good numbers (and says when they're from)
+    for k in ("soc", "socFiles", "chars", "ahs", "realtor"):
+        if k not in out and k in old:
+            out[k] = old[k]
+            out.setdefault("kept", []).append(k)
+    probe["log"] = LOG
+    os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
+    json.dump(cache, open(a.cache, "w"), separators=(",", ":"))
+    json.dump(out, open(a.out, "w"), separators=(",", ":"))
+    json.dump(probe, open(a.probe, "w"), indent=1)
+    say("errors:", json.dumps(out["errors"]) if out["errors"] else "none")
+    # fail the run only when nothing at all could be read
+    if not any(k in out for k in ("soc", "ahs", "realtor")):
+        sys.exit("no source could be read")
+
+
+if __name__ == "__main__":
+    main()
