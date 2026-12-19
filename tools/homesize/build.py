@@ -37,6 +37,7 @@ EDGES = [0, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 10 ** 9]
 LABELS = ["Under 500", "500-749", "750-999", "1,000-1,499", "1,500-1,999", "2,000-2,499", "2,500-2,999", "3,000-3,999", "4,000+"]
 
 LOG = []
+CACHE_V = 2  # raise when a reader changes, so cached results are read again
 
 
 def say(*a):
@@ -146,6 +147,57 @@ def csv_members(zpath):
         return [i for i in z.infolist() if i.filename.lower().endswith(".csv")]
 
 
+def table_members(zpath):
+    with zipfile.ZipFile(zpath) as z:
+        return [i for i in z.infolist() if re.search(r"\.(csv|xls|xlsx|txt)$", i.filename, re.I)]
+
+
+class Rows:
+    """rows of one table in a zip as dicts, whatever its format (csv, xls, xlsx); iterate again to re-read"""
+
+    def __init__(self, zpath, member):
+        self.zpath, self.member = zpath, member
+        self.ext = member.filename.lower().rsplit(".", 1)[-1]
+        self.fieldnames = None
+        for _ in self._iter(header_only=True):
+            pass
+
+    def _iter(self, header_only=False):
+        with zipfile.ZipFile(self.zpath) as z:
+            if self.ext in ("csv", "txt"):
+                f = io.TextIOWrapper(z.open(self.member), encoding="latin-1", newline="")
+                rd = csv.DictReader(f)
+                self.fieldnames = rd.fieldnames or []
+                if header_only:
+                    return
+                for r in rd:
+                    yield r
+                return
+            data = z.read(self.member)
+        if self.ext == "xls":
+            import xlrd
+            sh = xlrd.open_workbook(file_contents=data).sheet_by_index(0)
+            grid = ([sh.cell_value(r, c) for c in range(sh.ncols)] for r in range(sh.nrows))
+        else:
+            import openpyxl
+            wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
+            grid = wb.worksheets[0].iter_rows(values_only=True)
+        hdr = None
+        for row in grid:
+            vals = ["" if v is None else (str(int(v)) if isinstance(v, float) and v == int(v) else str(v)) for v in row]
+            if hdr is None:
+                if sum(1 for v in vals if v.strip()) >= 3:
+                    hdr = [v.strip() for v in vals]
+                    self.fieldnames = hdr
+                    if header_only:
+                        return
+                continue
+            yield dict(zip(hdr, vals))
+
+    def __iter__(self):
+        return self._iter()
+
+
 def open_csv(zpath, member):
     z = zipfile.ZipFile(zpath)
     f = io.TextIOWrapper(z.open(member), encoding="latin-1", newline="")
@@ -191,25 +243,24 @@ def soc_year(v):
 
 def read_soc(zpath, probe):
     out = {"starts": {}, "completions": {}, "rows": 0}
-    for m in csv_members(zpath):
-        z, rd = open_csv(zpath, m)
+    with zipfile.ZipFile(zpath) as z:
+        probe.append({"zip_members": [(i.filename, i.file_size) for i in z.infolist()]})
+    for m in table_members(zpath):
+        try:
+            rd = Rows(zpath, m)
+        except Exception as e:
+            probe.append({"member": m.filename, "err": f"couldn't open: {e}"})
+            continue
         cols = rd.fieldnames or []
         sq, wt, st, cp, ty = (find_col(cols, x) for x in (SOC_SQFT, SOC_WT, SOC_STRT, SOC_COMP, SOC_TYPE))
         info = {"member": m.filename, "columns": cols[:200], "found": {"sqft": sq, "weight": wt, "start": st, "completion": cp, "type": ty}}
         if not (sq and wt and (st or cp)):
-            z.close()
-            z, rd = open_csv(zpath, m)
-            n, first, top = profile(rd, [c for c in cols[:40]], limit_rows=20000)
+            n, first, top = profile(iter(rd), [c for c in cols[:40]], limit_rows=20000)
             info.update({"rows_seen": n, "first": first, "top": top, "skipped": "no square-feet, weight or date column"})
             probe.append(info)
-            z.close()
             continue
-        z.close()
-        z, rd = open_csv(zpath, m)
-        n, first, top = profile(rd, [sq, wt, st, cp, ty], limit_rows=50000)
+        n, first, top = profile(iter(rd), [sq, wt, st, cp, ty], limit_rows=50000)
         info.update({"first": first, "top": {k: v[:15] for k, v in top.items()}})
-        z.close()
-        z, rd = open_csv(zpath, m)
         bad = 0
         for row in rd:
             out["rows"] += 1
@@ -231,7 +282,6 @@ def read_soc(zpath, probe):
                 d["w"][b] += w
                 d["n"] += 1
                 d["sqft_w"] += s * w
-        z.close()
         info["rows"], info["unusable_rows"] = out["rows"], bad
         probe.append(info)
     return out
@@ -240,7 +290,8 @@ def read_soc(zpath, probe):
 def soc(cache, probe):
     say("SOC microdata: reading", SOC_PAGE)
     page = get_text(SOC_PAGE)
-    files = links(SOC_PAGE, page, r"\.(zip|csv)(\?|$)")
+    probe["soc_all_links"] = links(SOC_PAGE, page, r".")
+    files = links(SOC_PAGE, page, r"\.(zip|csv|xlsx?)(\?|$)")
     probe["soc_links"] = files
     files = [u for u in files if re.search(r"puf|soc|micro", u, re.I)] or files
     say(f"  {len(files)} file links")
@@ -254,7 +305,7 @@ def soc(cache, probe):
         try:
             p, hdr = download(u)
             items = []
-            res = read_soc(p, items) if zipfile.is_zipfile(p) else {"err": "not a zip"}
+            res = read_soc(p, items) if zipfile.is_zipfile(p) else {"err": "not a zip", "rows": 0}
             os.remove(p)
             seen[u] = {"hdr": hdr if not h.get("err") else hdr, "res": res, "at": now_iso()}
             probe["soc_files"].append({"url": u, "items": items, "rows": res.get("rows")})
@@ -277,6 +328,8 @@ def soc(cache, probe):
 
 # ---------------------------------------------------------------- 2. CHARS published table
 def chars(cache, probe):
+    """the published table: the United States block, one row per year: total, then the counts
+    (thousands) under 1,400 / 1,400-1,799 / 1,800-2,399 / 2,400-2,999 / 3,000-3,999 / 4,000+"""
     try:
         import xlrd
     except ImportError:
@@ -290,19 +343,31 @@ def chars(cache, probe):
             sh = book.sheet_by_index(0)
             rows = [[str(sh.cell_value(r, c)).strip() for c in range(sh.ncols)] for r in range(sh.nrows)]
             os.remove(p)
-            probe.setdefault("chars", {})[key] = {"sheets": book.sheet_names(), "rows": rows[:120]}
-            # the header row has "Under ..." in it; data rows start with a year
-            hi = next((i for i, r in enumerate(rows) if any(re.match(r"(?i)under\s+[\d,]+", c) for c in r)), None)
+            probe.setdefault("chars", {})[key] = {"sheets": book.sheet_names(), "rows": rows[:60]}
+            us = next((i for i, r in enumerate(rows) if any(c.lower() == "united states" for c in r[:3])), None)
+            if us is None:
+                out[key] = {"err": "no 'United States' block", "hdr": hdr}
+                continue
             table = []
-            if hi is not None:
-                hdrs = rows[hi]
-                for r in rows[hi + 1:]:
-                    m = re.match(r"^(\d{4})(\.0)?$", r[0])
-                    if m:
-                        table.append([int(m.group(1))] + [num(c) for c in r[1:]])
-                out[key] = {"header": hdrs, "rows": table, "hdr": hdr}
-            else:
-                out[key] = {"err": "no header row with 'Under ...' found", "hdr": hdr}
+            for r in rows[us + 1:]:
+                if not r or not r[0]:
+                    if table:
+                        break
+                    continue
+                m = re.match(r"^(\d{4})(\.0)?$", r[0])
+                if not m:
+                    break
+                vals = [num(c) for c in r[1:8]]
+                if None in vals:
+                    break
+                total, parts = vals[0], vals[1:]
+                # a check that the columns are what they should be: the parts add up to the total
+                if abs(sum(parts) - total) > max(4, 0.02 * total):
+                    raise RuntimeError(f"{key} {m.group(1)}: the size columns add to {sum(parts)}, not the total {total}: the layout changed")
+                table.append([int(m.group(1)), total] + parts)
+            if not table:
+                raise RuntimeError(f"{key}: no year rows under 'United States'")
+            out[key] = {"edges": [1400, 1800, 2400, 3000, 4000], "rows": table, "hdr": hdr}
         except Exception as e:
             out[key] = {"err": str(e)}
             say("  CHARS", key, e)
@@ -437,6 +502,8 @@ def main():
     ap.add_argument("--probe", required=True)
     a = ap.parse_args()
     cache = json.load(open(a.cache)) if os.path.exists(a.cache) else {}
+    if cache.get("v") != CACHE_V:  # the readers changed: read every file again
+        cache = {"v": CACHE_V}
     old = json.load(open(a.out)) if os.path.exists(a.out) else {}
     probe = {"at": now_iso()}
     out = {"v": 1, "built": now_iso(), "labels": LABELS, "edges": EDGES[:-1], "errors": {}}
