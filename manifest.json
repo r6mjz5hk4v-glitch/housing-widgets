@@ -1,5 +1,5 @@
 {
- "updated": "Dec 11, 2026",
+ "updated": "Dec 19, 2026",
  "files": [
   {
    "name": "Setup",
@@ -123,8 +123,12 @@
     "fred"
    ],
    "sig": "// SOFR 30-Day Average Widget for Scriptable (small widget, Stocks-style)",
-   "hash": "fb17945e",
+   "hash": "98ca9284",
    "notes": [
+    {
+     "d": "2026-12-19",
+     "t": "Max now reaches back to Dec 2008 for the Fed's range and liquidity charts (SOFR itself starts Apr 2018, shaded before that). Pinch or two-finger drag on any chart zooms them all together. The widget face shows 30 days back and 30 ahead, the forecast dotted in the line's own color."
+    },
     {
      "d": "2026-12-11",
      "t": "The dotted expected path (chart and widget face) now steps up or down the day after a Fed meeting instead of waiting for the next one, even before FRED posts the new rates."
@@ -132,10 +136,6 @@
     {
      "d": "2026-12-10",
      "t": "When FRED hasn't posted next year's release dates yet (every December), the release schedule now shows an estimate like \"about Jan 8\" instead of \"not scheduled\"; it switches to the exact date once FRED has it."
-    },
-    {
-     "d": "2026-12-07",
-     "t": "The excess-liquidity key is back to five simple patterns set by the teal line (building, on hand, draining, reserves refilling, none left), each with a one-liner. Glyphs show teal only, with a purple arrow where reserves matter; the PDF key is a list again."
     }
    ]
   },

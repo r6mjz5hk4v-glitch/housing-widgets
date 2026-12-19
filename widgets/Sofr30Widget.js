@@ -327,6 +327,9 @@ const DAYS_BACK = 30; // home-screen window: sparkline, dashed line and change a
 const DETAIL_DAYS_BACK = 5 * 365 + 100;
 // the full view reaches back to SOFR's start (the NY Fed began publishing it April 2, 2018)
 const HISTORY_START = "2018-04-01";
+// the Fed's own series go back further: Dec 2008, when its target became a range
+const FED_HISTORY_START = "2008-12-01";
+const FED_LONG = new Set(["effr", "iorb", "ioer", "lo", "up", "rrp", "res"]);
 
 // Detail chart: the vertical axis is never shorter than this many bps,
 // so small wiggles look small. Raise it for a calmer chart, lower it to zoom in.
@@ -475,6 +478,8 @@ async function withCache(file, producer) {
   }
 }
 
+// how far ahead the home-screen forecast runs (as far as the history goes back)
+const FACE_AHEAD_DAYS = 30;
 // The slice of history the home-screen sparkline shows
 function recent(pts) {
   const from = daysAgo(DAYS_BACK);
@@ -707,10 +712,11 @@ function drawChart(pts, w, h, hex, ahead) {
     const tx = x(pts.length - 1);
     ctx.setFillColor(new Color("#8E8E93", 0.8));
     for (let yy = 1 * S; yy < H; yy += 4 * S) ctx.fillEllipse(new Rect(tx - 0.6 * S, yy, 1.2 * S, 1.2 * S));
+    // the forecast: dotted, in the history line's own color
     const P = [[tx, ys[ys.length - 1]]].concat(ahead.pts.map((q) => [xt(q.t), y(q.v)]));
-    ctx.setStrokeColor(new Color("#E5E5EA", 0.9));
+    ctx.setStrokeColor(new Color(hex, 0.95));
     ctx.setLineWidth(2 * S);
-    let on = true, left = 4 * S;
+    let on = true, left = 2 * S;
     for (let k = 1; k < P.length; k++) {
       let [ax, ay] = P[k - 1];
       const [bx, by] = P[k];
@@ -719,7 +725,7 @@ function drawChart(pts, w, h, hex, ahead) {
         const step = Math.min(left, seg), f = step / seg, nx = ax + (bx - ax) * f, ny = ay + (by - ay) * f;
         if (on) { const d = new Path(); d.move(new Point(ax, ay)); d.addLine(new Point(nx, ny)); ctx.addPath(d); ctx.strokePath(); }
         seg -= step; left -= step; ax = nx; ay = ny;
-        if (left <= 0.01) { on = !on; left = (on ? 4 : 3) * S; }
+        if (left <= 0.01) { on = !on; left = (on ? 2 : 2.5) * S; }
       }
     }
   }
@@ -1377,8 +1383,16 @@ window.printPdf = function (jsPDF, fonts) {
   var period = !endsNow ? "From " + longDate(first.date) + " to " + longDate(last.date)
     : custom ? "Over the Period Shown"
     : days <= 10 ? "Over the Past Week" : days <= 45 ? "Over the Past Month" : days <= 120 ? "Over the Past 3 Months" : days <= 240 ? "Over the Past 6 Months" : days <= 500 ? "Over the Past Year" : days <= 1900 ? "Over the Past 5 Years" : "Since " + longDate(first.date).slice(-4);
-  var span = longDate(first.date) + " to " + longDate(last.date);
-  var t0 = tOf(first.date), t1 = tOf(last.date);
+  var w0 = typeof winT === "function" ? isoOf(winT()[0]) : first.date, wFirst = w0 < first.date ? w0 : first.date;
+  var span = longDate(wFirst) + " to " + longDate(last.date);
+  var t0 = tOf(wFirst), t1 = tOf(last.date), tSofr = tOf(D.pts[0].date);
+  // before SOFR existed (Max reaches back to Dec 2008 for the Fed's charts): shaded, labeled
+  function preShade(F) {
+    if (tSofr <= t0 + 30 * DAY) return;
+    var xa = F.X(t0), xb = F.X(tSofr);
+    doc.setFillColor(238, 238, 241); doc.rect(xa, F.T, xb - xa, F.B - F.T, "F");
+    if (xb - xa > 70) { font(false, 8.5, [142, 142, 147]); doc.text("SOFR starts " + my(D.pts[0].date).split(AP).join("20"), (xa + xb) / 2, (F.T + F.B) / 2, { align: "center" }); }
+  }
   var hasX = !!(X && XB.on && XB.on.k.length);
   var hasRange = hasX && XB.lo.k.length && XB.iorb.k.length, hasRepo = hasX && XB.iorb.k.length && (XB.res.k.length || XB.rrp.k.length);
   var pages = 1 + (hasRange ? 1 : 0) + (hasRepo ? 2 : 0);
@@ -1503,6 +1517,7 @@ window.printPdf = function (jsPDF, fonts) {
   var sc1 = scale(v1, 0.3), hW = FU ? (R1 - L1) * (t1 - t0) / Math.max(DAY, FU.t1 - t0) : R1 - L1;
   var x1 = function (t) { return t <= t1 ? L1 + (t - t0) / Math.max(1, t1 - t0) * hW : L1 + hW + (t - t1) / (FU.t1 - t1) * (R1 - L1 - hW); };
   var F1 = tframe(top, L1, R1, t0, FU ? FU.t1 : t1, sc1, function (v) { return v.toFixed(2) + "%"; }, x1);
+  preShade(F1);
   dateTicks({ X: function (t) { return t <= t1 ? x1(t) : -999; }, L: L1, R: L1 + hW, B: F1.B }, t0, t1, 40);
   // decisions
   DEC.forEach(function (dc) { var t = tOf(dc.date) + DAY; if (t < t0 || t > t1) return; var c = dc.move > 0 ? [214, 48, 40] : dc.move < 0 ? [30, 160, 70] : [120, 120, 126]; doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(dc.move ? 2 : 1.4); doc.line(F1.X(t), F1.B - (dc.move ? 10 : 7), F1.X(t), F1.B); });
@@ -1641,6 +1656,7 @@ window.printPdf = function (jsPDF, fonts) {
     var v3 = [0]; sSp.concat(s99).forEach(function (q) { if (!SC3 || q[1] <= SC3.cap) v3.push(q[1]); });
     if (SC3) v3.push(SC3.cap);
     var F3 = tframe(top, 64, CR, t0, t1, scale(v3, 10), function (v) { return String(Math.round(v)); }, null, 34);
+    preShade(F3);
     var cl3 = function (arr) { return SC3 ? arr.map(function (q) { return [q[0], Math.min(q[1], SC3.cap)]; }) : arr; };
     dateTicks(F3, t0, t1, 46);
     // month-ends: dotted lines on short views, small axis marks on long ones (quarter-ends taller)
@@ -1782,7 +1798,7 @@ const DETAIL_HTML = `<!DOCTYPE html>
   .ro { font-size:13px; color:#E5E5EA; min-height:36px; margin:2px 0 6px; font-variant-numeric:tabular-nums; line-height:1.4; }
   .cw { position:relative; }
   .xc { display:block; width:100%; height:190px; }
-  .xt { position:absolute; left:0; top:0; right:0; bottom:0; touch-action:pan-y; }
+  .xt { position:absolute; left:0; top:0; right:0; bottom:0; touch-action:pan-y; } /* one finger scrolls the page; two pinch */
   .sub2 { color:#98989F; font-size:13px; font-weight:600; margin:14px 0 2px; }
   html, body { -webkit-text-size-adjust:100%; text-size-adjust:100%; }
   @media (max-width: 360px) {
@@ -2014,6 +2030,20 @@ function header(i) {
 // Range buttons set it; pinching (where enabled) reshapes it freely.
 var N = D.pts.length;
 var win = { a: 0, b: N - 1 };
+// Business days before SOFR existed, back to Dec 2008 (when the Fed's target became a range).
+// With the Fed's longer series loaded, the window can reach into them (negative indexes):
+// the main chart shades that stretch, and the Fed's charts below fill it.
+var PRE = [];
+(function () {
+  var t = Date.parse("2008-12-01T12:00:00Z"), end = Date.parse(D.pts[0].date + "T12:00:00Z");
+  for (; t < end; t += 864e5) { var wd = new Date(t).getUTCDay(); if (wd && wd < 6) PRE.push(new Date(t).toISOString().slice(0, 10)); }
+})();
+function LO() {
+  if (!X || !XB || !XB.lo || !XB.lo.k || !XB.lo.k.length || XB.lo.k[0] >= D.pts[0].date) return 0;
+  var k = 0; while (k < PRE.length && PRE[k] < XB.lo.k[0]) k++; // from the first day the Fed's range is on hand
+  return -(PRE.length - k);
+}
+function dateAt(i) { return i >= 0 ? D.pts[Math.min(i, N - 1)].date : PRE[Math.max(0, PRE.length + i)]; }
 var curRange = "3M";
 var MIN_WIN_SPAN = 4; // never zoom in past five points, about a week
 
@@ -2025,12 +2055,12 @@ function highlight(r) {
 }
 
 function applyWindow(a, b) {
-  a = Math.max(0, Math.round(a));
-  b = Math.min(N - 1, Math.round(b));
-  if (b - a < 1) a = Math.max(0, b - 1);
+  a = Math.max(LO(), Math.round(a));
+  b = Math.max(1, Math.min(N - 1, Math.round(b))); // always at least two SOFR days in view
+  if (b - a < 1) a = b - 1;
   win.a = a; win.b = b;
-  pts = D.pts.slice(a, b + 1);
-  mas = OVERLAYS.map(function (o) { return o.all.slice(a, b + 1); });
+  pts = D.pts.slice(Math.max(0, a), b + 1);
+  mas = OVERLAYS.map(function (o) { return o.all.slice(Math.max(0, a), b + 1); });
 
   var vals = pts.map(function (p) { return p.v; });
   var hi = Math.max.apply(null, vals), lo = Math.min.apply(null, vals);
@@ -2048,8 +2078,10 @@ function applyWindow(a, b) {
   header(null);
   // the charts below follow the same dates (redrawn once a pinch settles)
   clearTimeout(window.__xTimer);
-  window.__xTimer = setTimeout(function () { if (X) renderXCharts(); }, 120);
+  if (X && XLIVE) renderXCharts(); // a pinch on one of them: redraw as it goes
+  else window.__xTimer = setTimeout(function () { if (X) renderXCharts(); }, 120);
 }
+var XLIVE = false;
 
 function select(r) {
   curRange = r;
@@ -2057,6 +2089,7 @@ function select(r) {
   var from = shiftDate(lastDate, DAYS[r]);
   var start = 0;
   while (start < N - 2 && D.pts[start].date < from) start++;
+  if (r === "Max") start = LO(); // as far back as the Fed's charts go
   highlight(r);
   applyWindow(start, N - 1);
 }
@@ -2087,13 +2120,20 @@ function render() {
     lo = mid - D.minSpan / 2;
   }
   // history and the part ahead share one calendar scale (business days spread evenly on the left)
-  var plotW = w - m.l - m.r, histW = FUTC ? Math.round(plotW * (FUTC.t0 - tOf(pts[0].date)) / Math.max(DAY, FUTC.t1 - tOf(pts[0].date))) : plotW;
-  var x = function (i) { return m.l + i * histW / Math.max(1, pts.length - 1); };
+  var t0w = tOf(dateAt(win.a)), plotW = w - m.l - m.r, histW = FUTC ? Math.round(plotW * (FUTC.t0 - t0w) / Math.max(DAY, FUTC.t1 - t0w)) : plotW;
+  var off = Math.max(0, -win.a), slots = Math.max(1, win.b - win.a); // window slots before SOFR's first day
+  var x = function (i) { return m.l + (i + off) * histW / slots; };
   var y = function (v) { return m.t + (hi - v) / (hi - lo) * (h - m.t - m.b); };
   var xf = FUTC ? function (t) { return m.l + histW + (t - FUTC.t0) / (FUTC.t1 - FUTC.t0) * (plotW - histW); } : null;
-  geo = { x: x, y: y, w: w, h: h, m: m, hw: histW, xf: xf };
+  geo = { x: x, y: y, w: w, h: h, m: m, hw: histW, xf: xf, off: off, slots: slots };
 
   var s = "";
+  if (off > 0) {
+    // before SOFR existed: shaded, labeled
+    var sx = x(0);
+    s += '<rect x="' + m.l + '" y="' + m.t + '" width="' + Math.max(0, sx - m.l).toFixed(1) + '" height="' + (h - m.t - m.b) + '" fill="#2C2C2E"/>';
+    if (sx - m.l > 90) s += '<text x="' + ((m.l + sx) / 2).toFixed(1) + '" y="' + ((h - m.b + m.t) / 2).toFixed(1) + '" fill="#8E8E93" font-size="11" text-anchor="middle">SOFR starts ' + MONTHS[+D.pts[0].date.slice(5, 7) - 1] + " " + D.pts[0].date.slice(0, 4) + "</text>";
+  }
   s += '<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1">' +
        '<stop offset="0" stop-color="' + color + '" stop-opacity="0.12"/>' +
        '<stop offset="1" stop-color="' + color + '" stop-opacity="0"/>' +
@@ -2232,7 +2272,7 @@ function render() {
 
   // Date labels: start and end of the range
   s += '<text x="' + m.l + '" y="' + (h - 6) + '" fill="#98989F" font-size="11">' +
-       fmtDate(pts[0].date) + '</text>';
+       fmtDate(dateAt(win.a)) + '</text>';
   s += '<text x="' + (m.l + histW) + '" y="' + (h - 6) +
        '" fill="#98989F" font-size="11" text-anchor="end">' +
        fmtDate(pts[pts.length - 1].date) + '</text>';
@@ -2252,7 +2292,7 @@ function scrub(clientX) {
   var px = clientX - rect.left;
   if (geo.xf && px > geo.m.l + geo.hw + 2) { scrubFuture(px); return; }
   var span = geo.hw;
-  var i = Math.round((px - geo.m.l) / span * (pts.length - 1));
+  var i = Math.round((px - geo.m.l) / span * geo.slots) - geo.off;
   i = Math.max(0, Math.min(pts.length - 1, i));
   var cx = geo.x(i), cy = geo.y(pts[i].v);
   el("cur").setAttribute("visibility", "visible");
@@ -2353,7 +2393,7 @@ function futModel() {
   if (!meets.length) return null;
   var cur = recent.reduce(function (t, d) { return t + XB.on.o[d]; }, 0) / Math.max(1, recent.length);
   // the part ahead covers as much time as the history on screen, up to a year: one calendar scale
-  var histSpan = lastT - tOf(D.pts[win.a].date), endT = lastT + Math.max(7 * DAY, Math.min(365 * DAY, histSpan));
+  var histSpan = lastT - tOf(dateAt(win.a)), endT = lastT + Math.max(7 * DAY, Math.min(365 * DAY, histSpan));
   meets = meets.filter(function (m) { return tOf(m.date) <= endT; });
   var rateOn = function (t) {
     if (t <= lastT) { var a = onOrBefore(XB.on.o, XB.on.k, isoOf(t)); return a ? a.v : cur; }
@@ -2400,7 +2440,7 @@ function renderCalls() {
 }
 
 // ---- small dated charts under the main one (the main chart's dates, by calendar time)
-function winT() { return [tOf(pts[0].date), tOf(pts[pts.length - 1].date)]; }
+function winT() { return [tOf(dateAt(win.a)), tOf(pts[pts.length - 1].date)]; }
 function niceStep(range, target) { var raw = range / (target || 4), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
 // spec: { lines: [{ k (XB key) or o/keys, f (value -> plotted), color, w, dash, label }], band: [loKey, upKey],
 //         fmt (axis), minSpan, zero: label, qEnds: true }
@@ -2512,7 +2552,7 @@ function dchart(id, spec) {
     s += '<text x="' + (bx[0] + 2).toFixed(1) + '" y="' + (bx[1] + 10.5).toFixed(1) + '" fill="' + o.ln.color + '" font-size="11" font-weight="700">' + txt + "</text>";
   });
   // dates
-  s += '<text x="' + m.l + '" y="' + (h - 6) + '" fill="#98989F" font-size="11">' + fmtDate(pts[0].date) + "</text>";
+  s += '<text x="' + m.l + '" y="' + (h - 6) + '" fill="#98989F" font-size="11">' + fmtDate(dateAt(win.a)) + "</text>";
   s += '<text x="' + (w - m.r) + '" y="' + (h - 6) + '" fill="#98989F" font-size="11" text-anchor="end">' + fmtDate(pts[pts.length - 1].date) + "</text>";
   s += '<line id="cur' + id + '" x1="-9" x2="-9" y1="' + m.t + '" y2="' + (h - m.b) + '" stroke="#FFFFFF" stroke-opacity="0.5"/>';
   svg2.innerHTML = s;
@@ -2567,9 +2607,42 @@ function xReadouts(d) {
   el("ro3").innerHTML = ds + (on != null && io != null ? ' · <span style="color:' + CYAN + '">SOFR − IORB <b>' + bpsS((on - io) * 100) + "</b></span>" : "") + (p99 != null && io != null ? ' · <span style="color:' + ORNG + '">99th pct ' + bpsS((p99 - io) * 100) + "</span>" : "");
   el("ro4").innerHTML = ds + (res != null ? ' · <span style="color:' + PURP + '">reserves <b>$' + (res / 1e6).toFixed(2) + "T</b></span>" : "") + (rrp != null ? ' · <span style="color:' + TEALC + '">excess liquidity (reverse repo) ' + fmtB(rrp) + "</span>" : "");
 }
-// hold any of the small charts to read a day (all three follow the finger)
+// hold any of the small charts to read a day (all three follow the finger); pinch or
+// two-finger drag on any of them to zoom or pan every chart together; double-tap resets
 ["2", "3", "4"].forEach(function (id) {
-  var layer = el("t" + id);
+  var layer = el("t" + id), F2 = {}, P2 = null, lock2 = false, tap2 = null;
+  var ids2 = function () { return Object.keys(F2); };
+  var frac2 = function (cx) { var G = DG["c" + id]; if (!G) return 0.5; var r = el("c" + id).getBoundingClientRect(); return Math.max(0, Math.min(1, (cx - r.left - G.m.l) / (G.w - G.m.l - G.m.r))); };
+  var two2 = function () { var k = ids2(), p = F2[k[0]], q = F2[k[1]], dx = p.x - q.x, dy = p.y - q.y; return { dist: Math.max(Math.sqrt(dx * dx + dy * dy), 10), mid: (p.x + q.x) / 2 }; };
+  var down2 = function (e) {
+    F2[e.pointerId] = { x: e.clientX, y: e.clientY };
+    var n = ids2().length;
+    if (n === 2 && D.zoom) { var st = two2(), span = win.b - win.a; P2 = { dist: st.dist, span: span, anchor: win.a + frac2(st.mid) * span }; lock2 = true; tap2 = null; XLIVE = true; off(); return; }
+    if (n === 1 && !lock2) {
+      var now = Date.now();
+      if (tap2 && now - tap2.t < 320 && Math.abs(e.clientX - tap2.x) < 30) { tap2 = null; XLIVE = false; select(curRange); return; }
+      tap2 = { t: now, x: e.clientX };
+      at(e);
+    }
+  };
+  var move2 = function (e) {
+    if (!F2[e.pointerId]) { if (e.buttons || e.pointerType === "touch") at(e); return; }
+    F2[e.pointerId] = { x: e.clientX, y: e.clientY };
+    if (P2 && ids2().length >= 2) {
+      var st = two2(), lo0 = LO(), full = N - 1 - lo0;
+      var span = Math.max(Math.min(MIN_WIN_SPAN, full), Math.min(full, P2.span * P2.dist / st.dist));
+      var a = P2.anchor - frac2(st.mid) * span, b = a + span;
+      if (a < lo0) { b += lo0 - a; a = lo0; }
+      if (b > N - 1) { a -= b - (N - 1); b = N - 1; }
+      scheduleWindow(Math.max(lo0, a), b);
+    } else if (!lock2) at(e);
+  };
+  var up2 = function (e) {
+    delete F2[e.pointerId];
+    var n = ids2().length;
+    if (n < 2) P2 = null;
+    if (n === 0) { if (lock2) { XLIVE = false; if (X) renderXCharts(); } lock2 = false; off(); }
+  };
   var at = function (e) {
     var G = DG["c" + id]; if (!G) return;
     var r = el("c" + id).getBoundingClientRect(), f = Math.max(0, Math.min(1, (e.clientX - r.left - G.m.l) / (G.w - G.m.l - G.m.r)));
@@ -2578,8 +2651,8 @@ function xReadouts(d) {
     xReadouts(d);
   };
   var off = function () { ["2", "3", "4"].forEach(function (j) { var c = el("cur" + j); if (c) { c.setAttribute("x1", -9); c.setAttribute("x2", -9); } }); xReadouts(null); };
-  layer.addEventListener("pointerdown", at); layer.addEventListener("pointermove", function (e) { if (e.buttons || e.pointerType === "touch") at(e); });
-  layer.addEventListener("pointerup", off); layer.addEventListener("pointercancel", off); layer.addEventListener("pointerleave", off);
+  layer.addEventListener("pointerdown", down2); layer.addEventListener("pointermove", move2);
+  layer.addEventListener("pointerup", up2); layer.addEventListener("pointercancel", up2); layer.addEventListener("pointerleave", up2);
 });
 
 // ---- How to read repo stress, for a warehouse line. Two questions, two sets of glyphs:
@@ -2981,11 +3054,12 @@ function onMove(e) {
     var st = pinchNow();
     // Fingers apart = fewer points in view. The anchored point follows the
     // midpoint of the fingers, which is also what makes a two-finger drag pan.
-    var span = Math.max(Math.min(MIN_WIN_SPAN, N - 1), Math.min(N - 1, pinch.span * pinch.dist / st.dist));
+    var lo0 = LO(), full = N - 1 - lo0;
+    var span = Math.max(Math.min(MIN_WIN_SPAN, full), Math.min(full, pinch.span * pinch.dist / st.dist));
     var a = pinch.anchor - fracAt(st.mid) * span, b = a + span;
-    if (a < 0) { b -= a; a = 0; }
+    if (a < lo0) { b += lo0 - a; a = lo0; }
     if (b > N - 1) { a -= b - (N - 1); b = N - 1; }
-    scheduleWindow(Math.max(0, a), b);
+    scheduleWindow(Math.max(lo0, a), b);
   } else if (!pinchLock) {
     scrub(e.clientX);
   }
@@ -3461,7 +3535,7 @@ async function refreshExtras(force) {
   const ex = extraRead(), start = HISTORY_START;
   ex.ser = ex.ser || {}; ex.serErr = {};
   for (const [k, id] of EXTRA_SERIES) {
-    try { ex.ser[k] = await fredPairs(id, start); } catch (e) { ex.serErr[k] = `${id}: ${errText(e)}`; }
+    try { ex.ser[k] = await fredPairs(id, FED_LONG.has(k) ? FED_HISTORY_START : start); } catch (e) { ex.serErr[k] = `${id}: ${errText(e)}`; }
   }
   ex.serAt = Date.now();
   try { ex.dots = await getDots(); ex.dotsErr = null; } catch (e) { ex.dotsErr = errText(e); }
@@ -3484,20 +3558,19 @@ function extraPayload(ex) {
     path: ex.path && ex.path.meetings && ex.path.meetings.some((m) => m.date >= today) ? ex.path : null, pathErr: ex.pathErr || null, today,
   };
 }
-// the gray line on the widget face: the futures-implied SOFR after the next meeting
-// The sparkline's part ahead: the expected 30-day average through the next two Fed meetings
-// (and three weeks past the second, so its move shows), from the futures path saved the last
-// time the full view was open -- the same arithmetic as the full view. Too old: none.
+// The sparkline's part ahead: the expected 30-day average over the next 30 days (as far ahead
+// as the history goes back), drawn dotted in the line's own color, from the futures path saved
+// the last time the full view was open -- the same arithmetic as the full view. Too old: none.
 function facePath(hist) {
   const ex = extraRead(), p = ex.path, on = ex.ser && ex.ser.on;
   if (!p || !p.meetings || !on || !on.length || !hist.length || Date.now() - p.at > 3 * 864e5) return null;
   const last = hist[hist.length - 1], tOf = (d) => Date.parse(d + "T12:00:00Z"), DAY = 864e5, lastT = tOf(last.date);
-  let meets = p.meetings.filter((m) => m.date >= last.date).slice(0, 2);
+  // as far ahead as the history goes back (30 days): any Fed meeting in that stretch moves it
+  const endT = lastT + FACE_AHEAD_DAYS * DAY, endD = new Date(endT).toISOString().slice(0, 10);
+  let meets = p.meetings.filter((m) => m.date >= last.date && m.date < endD);
   // the newest meeting that has happened, if the data hasn't caught up with it yet
   const lm = p.last && p.last.date ? p.last : null;
   if (lm && lm.date >= last.date) meets = [lm].concat(meets);
-  if (!meets.length) return null;
-  const endT = tOf(meets[meets.length - 1].date) + 21 * DAY;
   const by = {};
   on.forEach((q) => { by[q[0]] = q[1]; });
   const keys = Object.keys(by).sort().filter((d) => d <= last.date);
