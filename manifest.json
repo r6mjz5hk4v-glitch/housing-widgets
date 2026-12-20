@@ -273,19 +273,19 @@
     "fred"
    ],
    "sig": "// Home Size for Scriptable",
-   "hash": "2e9b6140",
+   "hash": "1926c201",
    "notes": [
     {
      "d": "2026-12-20",
+     "t": "Share as PDF now prints the years you've zoomed to, with headlines worked out for those years. The size chart's legend is now one short line; hold on a year to see its size groups listed below the chart."
+    },
+    {
+     "d": "2026-12-20",
+     "t": "Share as PDF now prints the years you've zoomed to. The size chart's two-row legend is gone: one line says lighter colors are Census's older groups, and the list under the chart names the groups for the year you're reading."
+    },
+    {
+     "d": "2026-12-20",
      "t": "Pinch to zoom on any chart (they all follow), slide two fingers to pan, double-tap to see all years. The size chart now runs 1973 to today in one picture: Census's older groups through 2007 in lighter colors, today's groups from 2008, with a dashed line where they switch."
-    },
-    {
-     "d": "2026-12-20",
-     "t": "Size groups now go back to 1973: tap 1973–2007 above the size chart for Census's older groups (with a real under-2,000 split), plus a new line of the share at 2,400 sq ft or more for every year since 1973. Medians now start in 1973 too. The PDF adds a fourth slide."
-    },
-    {
-     "d": "2026-12-20",
-     "t": "New cover chart: the median size of new homes started each quarter (since 1999) against homes completed (since 1987), from Census through FRED with your key. It also leads the full screen and the PDF, which now has three slides."
     }
    ]
   },

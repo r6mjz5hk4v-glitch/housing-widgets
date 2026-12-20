@@ -1127,6 +1127,7 @@ const PAGE_HTML = `<!DOCTYPE html>
   .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; font-weight:600; margin-top:8px; align-items:center; }
   .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
   .legend.col { display:block; }
+  .lgnote { color:var(--gray); font-size:11.5px; line-height:1.4; margin-top:6px; }
   .lgrow { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11.5px; margin-top:6px; align-items:center; }
   .lgh { color:var(--gray); font-weight:700; width:88px; }
   .legend i.sq { width:9px; height:9px; border-radius:2px; margin-right:4px; vertical-align:-1px; }
@@ -1330,9 +1331,7 @@ function drawSizes() {
   var h = "";
   for (var k3 = nb0 - 1; k3 >= 0; k3--) h += '<div class="bk"><span><i style="background:' + g0.C[k3] + '"></i>' + s0.labels[k3] + ' sq ft</span><b>' + pct(b[k3]) + '</b><span class="c">' + (back >= 0 ? signed(b[k3] - s0.b[back][k3], " pts vs " + s0.years[back]) : "") + '</span></div>';
   el("bk1").innerHTML = h;
-  el("lg1").innerHTML = segs.length > 1 ? segs.map(function (g) {
-    return '<div class="lgrow"><span class="lgh">' + (g.s.labels.length === 5 ? "Through 2007" : "From 2008") + '</span>' + g.s.labels.map(function (l, k) { return '<span><i class="sq" style="background:' + g.C[k] + '"></i>' + esc(l) + '</span>'; }).join("") + "</div>";
-  }).join("") : "";
+  el("lg1").innerHTML = segs.length > 1 ? '<div class="lgnote">Lighter colors: Census’s older size groups, through 2007. Hold on a year to see its groups below.</div>' : "";
 }
 // 4. One line through every year: the share at 2,400 sq ft or more (both sets of groups break there)
 function drawLong() {
@@ -1497,7 +1496,33 @@ window.shareInfo = function () { var s = K(); return { title: "New Home Size", n
 // Share as PDF: three 16:9 slides. 1) the quarterly medians, started and completed; 2) new homes
 // sold by size; 3) the median and average sold, and the small and large shares, side by side.
 // Each headline states the point.
+// Share as PDF prints the years on screen: when zoomed, every series is cut to that window
+function cutIdx(xs) { var o = []; for (var i = 0; i < xs.length; i++) if (xs[i] >= state.view.a - 0.01 && xs[i] <= state.view.b + 0.01) o.push(i); return o; }
+function cut(obj, key, fields) {
+  var r = {}, k; for (k in obj) r[k] = obj[k];
+  var idx = cutIdx(obj[key] || []);
+  fields.forEach(function (f) { if (obj[f]) r[f] = idx.map(function (i) { return obj[f][i]; }); });
+  return r;
+}
+function windowed(D0) {
+  var W = {}, k; for (k in D0) W[k] = D0[k];
+  W.q = { starts: cut(D0.q.starts, "t", ["d", "t", "v"]), comps: cut(D0.q.comps, "t", ["d", "t", "v"]) };
+  W.sizeSets = D0.sizeSets.map(function (x) {
+    var y = cut(x, "years", ["years", "b", "small", "large", "big", "total"]), m = cut(x, "medYears", ["medYears", "med", "avg"]);
+    y.medYears = m.medYears; y.med = m.med; y.avg = m.avg;
+    return y;
+  });
+  W.kinds = [W.sizeSets[0]];
+  W.long = cut(D0.long, "years", ["years", "v"]);
+  return W;
+}
 window.printPdf = function (jsPDF, fonts) {
+  var D0 = D;
+  if (state.view) D = windowed(D0);
+  try { return printAll(jsPDF, fonts); } finally { D = D0; }
+};
+function peakWord(isLast) { return isLast ? (state.view ? ", the Highest of These Years" : ", a Record") : null; }
+function printAll(jsPDF, fonts) {
   var W = 792, H = 445.5;
   var doc = new jsPDF({ unit: "pt", format: [W, H], orientation: "landscape" });
   var FACE = "helvetica";
@@ -1511,7 +1536,8 @@ window.printPdf = function (jsPDF, fonts) {
   var PC = [[52, 128, 196], [50, 128, 62], [196, 152, 30], [214, 118, 60], [196, 64, 58], [146, 62, 170]];
   var CC = [179, 134, 0], CS = [10, 98, 208];
   function font(bold, size, c) { doc.setFont(FACE, bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(c[0], c[1], c[2]); }
-  var pages = 4;
+  var pages = 0, pageNo = 0;
+  function nextSlide() { if (pageNo) doc.addPage([W, H], "landscape"); return ++pageNo; }
   function headline(text) {
     var size = 21, lines;
     do { font(true, size, INK); lines = doc.splitTextToSize(text, W - 72); size -= 1; } while (lines.length > 1 && size > 15);
@@ -1589,11 +1615,13 @@ window.printPdf = function (jsPDF, fonts) {
 
   // ---- 0. The quarterly medians ----
   var qs = D.q.starts, qc = D.q.comps, qn = qs.v.length, top;
+  pages = (qn ? 1 : 0) + (K() && K().years.length ? 2 : 0) + (D.long && D.long.years.length ? 1 : 0);
   if (qn) {
+    var pg1 = nextSlide();
     var pkq = 0;
     for (var a1 = 1; a1 < qn; a1++) if (qs.v[a1] > qs.v[pkq]) pkq = a1;
     top = headline("The Median New Home Started in " + qLab(qs.d[qn - 1]) + " Was " + sq(qs.v[qn - 1]) + " Sq Ft" +
-      (pkq === qn - 1 ? ", a Record" : ", " + sq(qs.v[pkq] - qs.v[qn - 1]) + " Below the " + qLab(qs.d[pkq]) + " Peak"));
+      (peakWord(pkq === qn - 1) || ", " + sq(qs.v[pkq] - qs.v[qn - 1]) + " Below the " + qLab(qs.d[pkq]) + " Peak"));
     var qv = qs.v.concat(qc.v), qx0 = Math.floor(Math.min(qs.t[0], qc.t.length ? qc.t[0] : qs.t[0])), qx1 = Math.ceil(qs.t[qn - 1]);
     var RQ = range(qv, 100);
     titles(top, "Median Size of New Single-Family Homes Started and Completed", "Quarterly, sq ft, seasonally adjusted · " + qLab(qc.d.length ? qc.d[0] : qs.d[0]) + " to " + qLab(qs.d[qn - 1]), W / 2);
@@ -1604,13 +1632,14 @@ window.printPdf = function (jsPDF, fonts) {
     if (qc.v.length) eq.push({ y: FQ.Y(qc.v[qc.v.length - 1]), t: sq(qc.v[qc.v.length - 1]), r: "completed", c: [120, 120, 126] });
     endLabels(FQ, eq, 6);
     legendP(FQ, [{ t: "Homes started (since 1999)", c: CC }, { t: "Homes completed (since 1987)", c: [150, 150, 156] }], W / 2 - 25);
-    banner(1, qLab(qs.d[qn - 1]), "Source: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, via FRED (HOUSTSFLAM1FQ, COMPSFLAM1FQ): median square feet of floor area, new single-family homes started and completed, seasonally adjusted.");
-    doc.addPage([W, H], "landscape");
-  } else pages = 3;
+    banner(pg1, qLab(qs.d[qn - 1]), "Source: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, via FRED (HOUSTSFLAM1FQ, COMPSFLAM1FQ): median square feet of floor area, new single-family homes started and completed, seasonally adjusted.");
+  }
 
   // ---- 1. New homes by size ----
   var s = K(), n = s.years.length, lb = s.b[n - 1], y0 = s.years[0], y1 = s.years[n - 1], k10 = s.years.indexOf(y1 - 10);
   var PC5 = [PC[0], PC[1], PC[2], PC[3], PC[5]];
+  if (n) {
+  var pg2 = nextSlide();
   var now = s.small[n - 1], was = k10 >= 0 ? s.small[k10] : null, verb = s.name === "Sold" ? "Sold" : "Completed";
   top = headline(p0(now) + " of New Homes " + verb + " in " + y1 + " Were Under 1,800 Sq Ft" + (was != null ? ", " + (Math.round(now) > Math.round(was) ? "Up" : Math.round(now) < Math.round(was) ? "Down" : "the Same as") + " from " + p0(was) + " in " + (y1 - 10) : ""));
   titles(top, "New Single-Family Homes " + verb + ", by Size", "Yearly, share of homes by square feet · " + y0 + " to " + y1, W / 2);
@@ -1624,13 +1653,13 @@ window.printPdf = function (jsPDF, fonts) {
   var ends = [];
   for (var k2 = 0; k2 < 6; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: s.labels[k2], c: PC[k2] });
   endLabels(F, ends, 8);
-  banner(qn ? 2 : 1, String(y1));
+  banner(pg2, String(y1));
 
   // ---- 2. Medians, and small vs large ----
-  doc.addPage([W, H], "landscape");
+  var pg3 = nextSlide();
   var c = D.kinds[0], cm = c.med[c.med.length - 1], cy = c.medYears[c.medYears.length - 1], pk = 0;
   for (var q = 1; q < c.med.length; q++) if (c.med[q] > c.med[pk]) pk = q;
-  var h2 = c.med.length ? "The Median New Home Sold in " + cy + " Was " + sq(cm) + " Sq Ft" + (pk === c.med.length - 1 ? ", a Record" : ", " + sq(c.med[pk] - cm) + " Below the " + c.medYears[pk] + " Peak") : "New Homes by Size";
+  var h2 = c.med.length ? "The Median New Home Sold in " + cy + " Was " + sq(cm) + " Sq Ft" + (peakWord(pk === c.med.length - 1) || ", " + sq(c.med[pk] - cm) + " Below the " + c.medYears[pk] + " Peak") : "New Homes by Size";
   top = headline(h2);
   var halves = [{ L: 62, R: W / 2 - 62 }, { L: W / 2 + 46, R: W - 62 }];
   var ML = [];
@@ -1655,24 +1684,27 @@ window.printPdf = function (jsPDF, fonts) {
   lineP(FR, s.years, s.small, PC[0], 2.2); lineP(FR, s.years, s.large, PC[5], 2.2);
   endLabels(FR, [{ y: FR.Y(s.small[n - 1]), t: p0(s.small[n - 1]), c: PC[0] }, { y: FR.Y(s.large[n - 1]), t: p0(s.large[n - 1]), c: PC[5] }], 6);
   legendP(FR, [{ t: "Under 1,800 sq ft", c: PC[0] }, { t: "3,000 sq ft or more", c: PC[5] }], cxR);
-  banner(qn ? 3 : 2, String(Math.max(y1, cy || 0)));
+  banner(pg3, String(Math.max(y1, cy || 0)));
+  }
 
   // ---- 3. Back to 1973: the older size groups, and the 2,400+ line through every year ----
   var o = D.sizeSets.length > 1 ? D.sizeSets[1] : null, L = D.long;
-  if (o && L && L.years.length) {
-    doc.addPage([W, H], "landscape");
+  if (L && L.years.length) {
+    var pg4 = nextSlide();
+    if (o && !o.years.length) o = null;
     var ln0 = L.years.length;
     top = headline(p0(L.v[ln0 - 1]) + " of New Homes Sold in " + L.years[ln0 - 1] + " Were 2,400 Sq Ft or More, " + (L.v[ln0 - 1] >= L.v[0] ? "Up" : "Down") + " from " + p0(L.v[0]) + " in " + L.years[0]);
-    var hv2 = [{ L: 62, R: W / 2 - 92 }, { L: W / 2 + 40, R: W - 62 }], cxo = (hv2[0].L + hv2[0].R) / 2, cl = s.years[s.years.length - 1];
-    titles(top, "New Homes Sold by Size, " + o.years[0] + " to " + cl, "Census's older groups through 2007 (lighter), today's from 2008", cxo);
-    var FO = frameP(top, hv2[0].L, hv2[0].R, o.years[0], cl, 0, 100, 20, function (v) { return v + "%"; });
+    var hv2 = [{ L: 62, R: W / 2 - 92 }, { L: W / 2 + 40, R: W - 62 }], cxo = (hv2[0].L + hv2[0].R) / 2, cf = L.years[0], cl = L.years[L.years.length - 1];
+    titles(top, "New Homes Sold by Size, " + cf + " to " + cl, cf <= 2007 && cl >= 2008 ? "Census's older groups through 2007 (lighter), today's from 2008" : cl <= 2007 ? "Census's older size groups" : "Census's size groups", cxo);
+    var FO = frameP(top, hv2[0].L, hv2[0].R, cf, cl, 0, 100, 20, function (v) { return v + "%"; });
     var PCO = [[140, 190, 230], [125, 185, 135], [232, 205, 120], [235, 170, 125], [195, 145, 210]];
     [[o, PCO, -1e9, 2007], [s, PC, 2008, 1e9]].forEach(function (g) {
       var S = g[0], idx = [];
+      if (!S || !S.years || !S.years.length) return;
       S.years.forEach(function (y, i) { if (y >= g[2] && y <= g[3]) idx.push(i); });
       if (!idx.length) return;
       var xs = idx.map(function (i) { return S.years[i]; });
-      if (g[3] < 2007.5) xs[xs.length - 1] = 2007.5; else xs[0] = 2007.5;
+      if (cf <= 2007 && cl >= 2008) { if (g[3] < 2007.5) xs[xs.length - 1] = 2007.5; else xs[0] = 2007.5; }
       for (var k5 = S.labels.length - 1; k5 >= 0; k5--) {
         var p5 = [];
         for (var i5 = 0; i5 < idx.length; i5++) p5.push([FO.X(xs[i5]), FO.Y(Math.min(100, sum(S.b[idx[i5]], 0, k5 + 1)))]);
@@ -1680,23 +1712,25 @@ window.printPdf = function (jsPDF, fonts) {
         poly(p5, g[1][k5]);
       }
     });
-    doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.2); if (doc.setLineDashPattern) doc.setLineDashPattern([3, 2], 0);
-    doc.line(FO.X(2007.5), FO.T, FO.X(2007.5), FO.B); if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
-    var lo5 = s.b[s.b.length - 1], e5 = [];
-    for (var m5 = 0; m5 < 6; m5++) e5.push({ y: FO.Y(sum(lo5, 0, m5) + lo5[m5] / 2), t: p0(lo5[m5]), c: PC[m5] });
+    if (cf <= 2007 && cl >= 2008) {
+      doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.2); if (doc.setLineDashPattern) doc.setLineDashPattern([3, 2], 0);
+      doc.line(FO.X(2007.5), FO.T, FO.X(2007.5), FO.B); if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+    }
+    var endSet = cl >= 2008 && s && s.years.length ? s : o, endC = endSet === s ? PC : PCO, lo5 = endSet.b[endSet.b.length - 1], e5 = [];
+    for (var m5 = 0; m5 < lo5.length; m5++) e5.push({ y: FO.Y(sum(lo5, 0, m5) + lo5[m5] / 2), t: p0(lo5[m5]), c: endC[m5] });
     endLabels(FO, e5, 6);
     font(false, 7.5, GRY);
-    doc.text("Through 2007: under 1,200 · 1,200-1,599 · 1,600-1,999 · 2,000-2,399 · 2,400+", cxo, FO.B + 26, { align: "center" });
-    doc.text("From 2008: under 1,400 · 1,400-1,799 · 1,800-2,399 · 2,400-2,999 · 3,000-3,999 · 4,000+", cxo, FO.B + 36, { align: "center" });
+    if (cf <= 2007) doc.text("Through 2007: under 1,200 · 1,200-1,599 · 1,600-1,999 · 2,000-2,399 · 2,400+", cxo, FO.B + 26, { align: "center" });
+    if (cl >= 2008) doc.text("From 2008: under 1,400 · 1,400-1,799 · 1,800-2,399 · 2,400-2,999 · 3,000-3,999 · 4,000+", cxo, FO.B + (cf <= 2007 ? 36 : 26), { align: "center" });
     var cxl = (hv2[1].L + hv2[1].R) / 2, RL = range(L.v, 5), ln = L.years.length;
     titles(top, "Share of New Homes Sold at 2,400 Sq Ft or More", "Yearly, every year since " + L.years[0], cxl);
     var FL2 = frameP(top, hv2[1].L, hv2[1].R, L.years[0], L.years[ln - 1], RL.lo, RL.hi, RL.st, function (v) { return v + "%"; });
     lineP(FL2, L.years, L.v, PC[5], 2.2);
     endLabels(FL2, [{ y: FL2.Y(L.v[ln - 1]), t: p0(L.v[ln - 1]), c: PC[5] }], 6);
-    banner(qn ? 4 : 3, String(L.years[ln - 1]), "Source: U.S. Census Bureau, Characteristics of New Housing: new single-family homes sold by square feet. Through 2007 in Census's older size groups, from its annual reports (Census changed the groups in 2008); today's groups from 2008. The 2,400+ line uses the older groups through 1998 and today's after.");
-  } else pages = pages - 1;
+    banner(pg4, String(L.years[ln - 1]), "Source: U.S. Census Bureau, Characteristics of New Housing: new single-family homes sold by square feet. Through 2007 in Census's older size groups, from its annual reports (Census changed the groups in 2008); today's groups from 2008. The 2,400+ line uses the older groups through 1998 and today's after.");
+  }
   return doc;
-};
+}
 
 if (D) window.update(D); else window.__wantData = true;
 </script>
