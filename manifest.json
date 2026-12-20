@@ -265,6 +265,21 @@
    ]
   },
   {
+   "name": "Home Size",
+   "file": "HomeSizeWidget.js",
+   "title": "Home Size",
+   "about": "New vs existing homes by square feet: buckets over time, share under 2,000 sq ft",
+   "needs": [],
+   "sig": "// Home Size for Scriptable",
+   "hash": "1945d3d0",
+   "notes": [
+    {
+     "d": "2026-12-19",
+     "t": "New widget: how big new and existing homes are by square feet over time (Census new-home data, the American Housing Survey and Realtor.com listings), with new vs existing on one chart. Share as PDF makes three slides."
+    }
+   ]
+  },
+  {
    "name": "Balance of Power",
    "file": "RedfinBuyersSellersWidget.js",
    "title": "Balance of Power",

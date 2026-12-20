@@ -39,6 +39,7 @@ You don't have to keep checking: once a day each widget looks for a newer versio
 | **Builder Inputs** | How much of new-home price growth building costs explain | FRED key |
 | **Builder Stocks** | Heatmap of the 10 largest builder stocks, plus earnings-call replays | — |
 | **Existing** | Existing-home sales, prices and inventory (NAR) | FRED key |
+| **Home Size** | New vs existing homes by square feet: size buckets over time, share under 2,000 sq ft, median size (Census, American Housing Survey, Realtor.com) | — |
 | **Balance of Power** | Redfin's count of active buyers vs sellers | — |
 | **Affordability Gap** | Income needed for the median home vs median income, by metro (Atlanta Fed) | — |
 | **Payment Change** | Monthly payment vs N years ago: price vs rate | FRED key |
