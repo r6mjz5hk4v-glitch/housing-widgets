@@ -37,6 +37,7 @@ EDGES = [0, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 10 ** 9]
 LABELS = ["Under 500", "500-749", "750-999", "1,000-1,499", "1,500-1,999", "2,000-2,499", "2,500-2,999", "3,000-3,999", "4,000+"]
 
 LOG = []
+PROBE_PATH = [""]
 CACHE_V = 3  # raise when a reader changes, so cached results are read again
 
 
@@ -414,6 +415,11 @@ def chars(cache, probe):
     for key, u in CHARS_XLS.items():
         try:
             p, hdr = download(u, max_mb=20)
+            # keep the raw file next to the probe (small), for writing the phone's reader
+            import shutil
+            rawdir = os.path.join(os.path.dirname(os.path.abspath(PROBE_PATH[0])), "raw")
+            os.makedirs(rawdir, exist_ok=True)
+            shutil.copy(p, os.path.join(rawdir, key + ".xls"))
             book = xlrd.open_workbook(p)
             sh = book.sheet_by_index(0)
             rows = [[str(sh.cell_value(r, c)).strip() for c in range(sh.ncols)] for r in range(sh.nrows)]
@@ -576,6 +582,7 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--probe", required=True)
     a = ap.parse_args()
+    PROBE_PATH[0] = a.probe
     cache = json.load(open(a.cache)) if os.path.exists(a.cache) else {}
     if cache.get("v") != CACHE_V:  # the new-home reader changed: read those files again (AHS results stay)
         cache = {"v": CACHE_V, "ahs_files": cache.get("ahs_files", {})}
