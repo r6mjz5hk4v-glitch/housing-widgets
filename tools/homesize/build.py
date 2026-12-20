@@ -380,6 +380,17 @@ def soc(cache, probe):
                     t["n"] += d["n"]
                     t["sqft_w"] += d["sqft_w"]
                     t["files"] += 1
+                    # and the single file with the most homes for that year (no home counted twice)
+                    if cat == "all":
+                        continue
+                bt = series[key].setdefault(y, {})
+                tot = {"w": [0.0] * len(LABELS), "n": 0, "sqft_w": 0.0}
+                for d in cats.values():
+                    tot["w"] = [a + b for a, b in zip(tot["w"], d["w"])]
+                    tot["n"] += d["n"]
+                    tot["sqft_w"] += d["sqft_w"]
+                if "best" not in bt or tot["n"] > bt["best"]["n"]:
+                    bt["best"] = dict(tot, file=u.rsplit("/", 1)[-1])
     for key in series:
         for y in series[key]:
             for d in series[key][y].values():
