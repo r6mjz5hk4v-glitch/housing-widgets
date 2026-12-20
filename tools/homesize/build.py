@@ -37,7 +37,7 @@ EDGES = [0, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 10 ** 9]
 LABELS = ["Under 500", "500-749", "750-999", "1,000-1,499", "1,500-1,999", "2,000-2,499", "2,500-2,999", "3,000-3,999", "4,000+"]
 
 LOG = []
-CACHE_V = 2  # raise when a reader changes, so cached results are read again
+CACHE_V = 3  # raise when a reader changes, so cached results are read again
 
 
 def say(*a):
@@ -241,49 +241,101 @@ def soc_year(v):
     return y if 1990 <= y <= 2100 else None
 
 
-def read_soc(zpath, probe):
+def soc_count(rd, out, sq, wt, st, cp, ty):
+    bad = 0
+    for row in rd:
+        out["rows"] += 1
+        s, w = num(row.get(sq)), num(row.get(wt))
+        if s is None or w is None or s <= 0 or w <= 0:
+            bad += 1
+            continue
+        b = bucket(s)
+        if b is None:
+            bad += 1
+            continue
+        cat = clean(row.get(ty, "")) if ty else ""
+        cat = cat if re.match(r"^\d$", cat) else "x"
+        for key, col in (("starts", st), ("completions", cp)):
+            if not col:
+                continue
+            y = soc_year(row.get(col))
+            if y is None:
+                continue
+            d = out[key].setdefault(str(y), {}).setdefault(cat, {"w": [0.0] * len(LABELS), "n": 0, "sqft_w": 0.0})
+            d["w"][b] += w
+            d["n"] += 1
+            d["sqft_w"] += s * w
+    return bad
+
+
+def read_table(rd, label, out, probe):
+    cols = rd.fieldnames or []
+    sq, wt, st, cp, ty = (find_col(cols, x) for x in (SOC_SQFT, SOC_WT, SOC_STRT, SOC_COMP, SOC_TYPE))
+    info = {"member": label, "columns": cols[:200], "found": {"sqft": sq, "weight": wt, "start": st, "completion": cp, "type": ty}}
+    if not (sq and wt and (st or cp)):
+        n, first, top = profile(iter(rd), [c for c in cols[:40]], limit_rows=20000)
+        info.update({"rows_seen": n, "first": first, "top": top, "skipped": "no square-feet, weight or date column"})
+        probe.append(info)
+        return
+    n, first, top = profile(iter(rd), [sq, wt, st, cp, ty], limit_rows=50000)
+    info.update({"first": first[:1], "top": {k: v[:15] for k, v in top.items()}})
+    before = out["rows"]
+    info["unusable_rows"] = soc_count(rd, out, sq, wt, st, cp, ty)
+    info["rows"] = out["rows"] - before
+    probe.append(info)
+
+
+class Book:
+    """an Excel file (xls or xlsx) on disk, read like Rows"""
+
+    def __init__(self, path, ext):
+        self.path, self.ext = path, ext
+        self.fieldnames = None
+        for _ in self._iter(header_only=True):
+            pass
+
+    def _iter(self, header_only=False):
+        if self.ext == "xls":
+            import xlrd
+            sh = xlrd.open_workbook(self.path).sheet_by_index(0)
+            grid = ([sh.cell_value(r, c) for c in range(sh.ncols)] for r in range(sh.nrows))
+        else:
+            import openpyxl
+            wb = openpyxl.load_workbook(self.path, read_only=True, data_only=True)
+            grid = wb.worksheets[0].iter_rows(values_only=True)
+        hdr = None
+        for row in grid:
+            vals = ["" if v is None else (str(int(v)) if isinstance(v, float) and v == int(v) else str(v)) for v in row]
+            if hdr is None:
+                if sum(1 for v in vals if v.strip()) >= 3:
+                    hdr = [v.strip() for v in vals]
+                    self.fieldnames = hdr
+                    if header_only:
+                        return
+                continue
+            yield dict(zip(hdr, vals))
+
+    def __iter__(self):
+        return self._iter()
+
+
+def read_soc(path, url, probe):
     out = {"starts": {}, "completions": {}, "rows": 0}
-    with zipfile.ZipFile(zpath) as z:
+    ext = url.lower().rsplit(".", 1)[-1].split("?")[0]
+    if ext in ("xlsx", "xls"):
+        read_table(Book(path, ext), url.rsplit("/", 1)[-1], out, probe)
+        return out
+    if not zipfile.is_zipfile(path):
+        return {"err": "not a zip", "rows": 0}
+    with zipfile.ZipFile(path) as z:
         probe.append({"zip_members": [(i.filename, i.file_size) for i in z.infolist()]})
-    for m in table_members(zpath):
+    for m in table_members(path):
         try:
-            rd = Rows(zpath, m)
+            rd = Rows(path, m)
         except Exception as e:
             probe.append({"member": m.filename, "err": f"couldn't open: {e}"})
             continue
-        cols = rd.fieldnames or []
-        sq, wt, st, cp, ty = (find_col(cols, x) for x in (SOC_SQFT, SOC_WT, SOC_STRT, SOC_COMP, SOC_TYPE))
-        info = {"member": m.filename, "columns": cols[:200], "found": {"sqft": sq, "weight": wt, "start": st, "completion": cp, "type": ty}}
-        if not (sq and wt and (st or cp)):
-            n, first, top = profile(iter(rd), [c for c in cols[:40]], limit_rows=20000)
-            info.update({"rows_seen": n, "first": first, "top": top, "skipped": "no square-feet, weight or date column"})
-            probe.append(info)
-            continue
-        n, first, top = profile(iter(rd), [sq, wt, st, cp, ty], limit_rows=50000)
-        info.update({"first": first, "top": {k: v[:15] for k, v in top.items()}})
-        bad = 0
-        for row in rd:
-            out["rows"] += 1
-            s, w = num(row.get(sq)), num(row.get(wt))
-            if s is None or w is None or s <= 0 or w <= 0:
-                bad += 1
-                continue
-            b = bucket(s)
-            if b is None:
-                bad += 1
-                continue
-            for key, col in (("starts", st), ("completions", cp)):
-                if not col:
-                    continue
-                y = soc_year(row.get(col))
-                if y is None:
-                    continue
-                d = out[key].setdefault(str(y), {"w": [0.0] * len(LABELS), "n": 0, "sqft_w": 0.0})
-                d["w"][b] += w
-                d["n"] += 1
-                d["sqft_w"] += s * w
-        info["rows"], info["unusable_rows"] = out["rows"], bad
-        probe.append(info)
+        read_table(rd, m.filename, out, probe)
     return out
 
 
@@ -305,7 +357,7 @@ def soc(cache, probe):
         try:
             p, hdr = download(u)
             items = []
-            res = read_soc(p, items) if zipfile.is_zipfile(p) else {"err": "not a zip", "rows": 0}
+            res = read_soc(p, u, items)
             os.remove(p)
             seen[u] = {"hdr": hdr if not h.get("err") else hdr, "res": res, "at": now_iso()}
             probe["soc_files"].append({"url": u, "items": items, "rows": res.get("rows")})
@@ -313,16 +365,26 @@ def soc(cache, probe):
             seen[u] = {"hdr": h, "err": str(e), "at": now_iso()}
             probe["soc_files"].append({"url": u, "err": str(e)})
             say("   ", e)
-    # one series per year: the file with the most rows for that year wins (files can overlap)
+    # each yearly file is its own sample of homes (mostly those started that year), so a year's
+    # starts or completions are added up over every file that has some; shares are what matter
     series = {"starts": {}, "completions": {}}
     for u, rec in seen.items():
         if u not in files:
             continue
         r = rec.get("res") or {}
         for key in series:
-            for y, d in (r.get(key) or {}).items():
-                if y not in series[key] or d["n"] > series[key][y]["n"]:
-                    series[key][y] = dict(d, file=u)
+            for y, cats in (r.get(key) or {}).items():
+                for cat, d in cats.items():
+                    t = series[key].setdefault(y, {}).setdefault(cat, {"w": [0.0] * len(LABELS), "n": 0, "sqft_w": 0.0, "files": 0})
+                    t["w"] = [a + b for a, b in zip(t["w"], d["w"])]
+                    t["n"] += d["n"]
+                    t["sqft_w"] += d["sqft_w"]
+                    t["files"] += 1
+    for key in series:
+        for y in series[key]:
+            for d in series[key][y].values():
+                d["w"] = [round(v) for v in d["w"]]
+                d["sqft_w"] = round(d["sqft_w"])
     return series, {u: {k: v for k, v in seen[u].items() if k != "res"} for u in files if u in seen}
 
 
@@ -502,8 +564,8 @@ def main():
     ap.add_argument("--probe", required=True)
     a = ap.parse_args()
     cache = json.load(open(a.cache)) if os.path.exists(a.cache) else {}
-    if cache.get("v") != CACHE_V:  # the readers changed: read every file again
-        cache = {"v": CACHE_V}
+    if cache.get("v") != CACHE_V:  # the new-home reader changed: read those files again (AHS results stay)
+        cache = {"v": CACHE_V, "ahs_files": cache.get("ahs_files", {})}
     old = json.load(open(a.out)) if os.path.exists(a.out) else {}
     probe = {"at": now_iso()}
     out = {"v": 1, "built": now_iso(), "labels": LABELS, "edges": EDGES[:-1], "errors": {}}
