@@ -268,14 +268,14 @@
    "name": "Home Size",
    "file": "HomeSizeWidget.js",
    "title": "Home Size",
-   "about": "New homes by square feet over time, plus Census's median sizes",
+   "about": "New homes sold by square feet over time, plus Census's median and average size",
    "needs": [],
    "sig": "// Home Size for Scriptable",
-   "hash": "562fada4",
+   "hash": "a016f548",
    "notes": [
     {
      "d": "2026-12-20",
-     "t": "Now new homes only, straight from Census's own yearly table: homes completed and sold by size since 1999, and Census's official medians. Existing-home and listing charts are gone, and so is the daily GitHub job: the phone reads Census's small file itself, at most once a week."
+     "t": "Now new homes sold only, straight from Census's own yearly table: homes sold by size since 1999, and Census's official median and average since 1978. Existing-home and listing charts are gone, and so is the daily GitHub job: the phone reads Census's small file itself, at most once a week."
     },
     {
      "d": "2026-12-19",
