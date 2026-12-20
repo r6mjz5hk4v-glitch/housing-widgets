@@ -922,6 +922,10 @@
  "HomeSizeWidget.js": [
   {
    "d": "2026-12-20",
+   "t": "The widget's big number is now the median size of new homes sold in the newest year on screen, with the change from ten years before."
+  },
+  {
+   "d": "2026-12-20",
    "t": "The widget now shows new homes sold by size, over the years you last zoomed to in the app. The share 2,400+ and median/average charts are gone, and Share as PDF gives the size chart its own slide, with the quarterly and small-vs-large charts sharing the second."
   },
   {

@@ -668,14 +668,22 @@ function smallImage(M) {
   const pts = facePoints(M), last = pts[pts.length - 1], late = M.sched.some((r) => r.late);
   const t0 = pts[0].y, t1 = last.y;
   drawText(ctx, late ? "late" : "’" + String(t0).slice(2) + "–’" + String(t1).slice(2), new Rect(W - 72, 12, 60, 14), Font.semiboldSystemFont(10), late ? AMBER : GRAY, "right");
-  // the hero number: the share of the smallest homes, in the newest year on screen
-  const six = last.b.length === 6, edge = six ? "1,800" : "2,000";
-  const small = (b) => (six ? b[0] + b[1] : b[0] + b[1] + b[2]);
-  let base = pts.find((p) => p.g === last.g && p.y === t1 - 10) || pts.find((p) => p.g === last.g);
-  drawText(ctx, t1 + ": sold under " + edge + " sq ft", new Rect(12, 31, 146, 12), Font.mediumSystemFont(9.5), GRAY, "left");
-  const big = Math.round(small(last.b)) + "%";
-  drawText(ctx, big, new Rect(12, 41, 70, 30), Font.boldSystemFont(26), "#FFFFFF", "left");
-  if (base && base.y !== t1) drawText(ctx, "from " + Math.round(small(base.b)) + "% in ’" + String(base.y).slice(2), new Rect(78, 53, 80, 14), Font.mediumSystemFont(10), GRAY, "right");
+  // the hero number: Census's median size of new homes sold, in the newest year on screen,
+  // against ten years before (or the first year on screen)
+  const K0 = M.kinds[0] || M.sizeSets[0], mi = K0.medYears.indexOf(t1);
+  if (mi >= 0) {
+    const med = K0.med[mi];
+    let bj = K0.medYears.indexOf(t1 - 10);
+    if (bj < 0 || K0.medYears[bj] < t0) bj = K0.medYears.indexOf(t0);
+    drawText(ctx, "Median sold, " + t1, new Rect(12, 31, 92, 12), Font.mediumSystemFont(9.5), GRAY, "left");
+    if (bj >= 0 && bj !== mi) {
+      const dd = med - K0.med[bj];
+      drawText(ctx, (dd > 0 ? "+" : dd < 0 ? "−" : "") + Math.abs(dd).toLocaleString("en-US") + " vs ’" + String(K0.medYears[bj]).slice(2), new Rect(W - 76, 31, 64, 12), Font.semiboldSystemFont(9.5), GRAY, "right");
+    }
+    const big = med.toLocaleString("en-US");
+    drawText(ctx, big, new Rect(12, 41, 90, 30), Font.boldSystemFont(26), "#FFFFFF", "left");
+    drawText(ctx, "sq ft", new Rect(12 + 14.5 * big.length + 4, 52, 40, 16), Font.mediumSystemFont(11), GRAY, "left");
+  }
   // the chart: each size group's share, stacked; Census's older groups (lighter) through 2007
   const x0 = 12, x1 = 158, y0 = 76, y1 = 144;
   const X = (t) => x0 + ((t - t0) / Math.max(1, t1 - t0)) * (x1 - x0), Y = (v) => y1 - (Math.min(100, v) / 100) * (y1 - y0);
