@@ -922,6 +922,10 @@
  "HomeSizeWidget.js": [
   {
    "d": "2026-12-20",
+   "t": "Pinch to zoom on any chart (they all follow), slide two fingers to pan, double-tap to see all years. The size chart now runs 1973 to today in one picture: Census's older groups through 2007 in lighter colors, today's groups from 2008, with a dashed line where they switch."
+  },
+  {
+   "d": "2026-12-20",
    "t": "Size groups now go back to 1973: tap 1973–2007 above the size chart for Census's older groups (with a real under-2,000 split), plus a new line of the share at 2,400 sq ft or more for every year since 1973. Medians now start in 1973 too. The PDF adds a fourth slide."
   },
   {
