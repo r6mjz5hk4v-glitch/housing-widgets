@@ -268,11 +268,17 @@
    "name": "Home Size",
    "file": "HomeSizeWidget.js",
    "title": "Home Size",
-   "about": "New homes sold by square feet over time, plus Census's median and average size",
-   "needs": [],
+   "about": "New-home size: quarterly median started and completed, plus homes sold by square feet (Census)",
+   "needs": [
+    "fred"
+   ],
    "sig": "// Home Size for Scriptable",
-   "hash": "16664125",
+   "hash": "18c1bb72",
    "notes": [
+    {
+     "d": "2026-12-20",
+     "t": "New cover chart: the median size of new homes started each quarter (since 1999) against homes completed (since 1987), from Census through FRED with your key. It also leads the full screen and the PDF, which now has three slides."
+    },
     {
      "d": "2026-12-20",
      "t": "Looks for Census's yearly numbers monthly instead of weekly, and weekly only from mid-June until the new year's numbers arrive. The release schedule now expects them around July 1 (when the 2025 numbers came out), not June 1."
@@ -280,10 +286,6 @@
     {
      "d": "2026-12-20",
      "t": "Now new homes sold only, straight from Census's own yearly table: homes sold by size since 1999, and Census's official median and average since 1978. Existing-home and listing charts are gone, and so is the daily GitHub job: the phone reads Census's small file itself, at most once a week."
-    },
-    {
-     "d": "2026-12-19",
-     "t": "New widget: how big new and existing homes are by square feet over time (Census new-home data, the American Housing Survey and Realtor.com listings), with new vs existing on one chart. Share as PDF makes three slides."
     }
    ]
   },

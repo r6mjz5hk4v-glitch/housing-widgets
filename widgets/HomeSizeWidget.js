@@ -12,14 +12,16 @@ function setting(key, fallback) {
 
 
 // Home Size for Scriptable
-// How big new single-family homes sold are, by square feet, over time, from the U.S. Census
-// Bureau's Characteristics of New Housing: homes sold each year since 1999 in Census's six size
-// groups (under 1,400 up to 4,000+), and Census's published median and average (since 1978).
-// One small Excel file, posted once a year in June or July; the phone reads it itself (monthly,
-// weekly from mid-June until it's in; only when it changed). No keys, no GitHub job.
-// Small widget: the median new home sold, its trend since 1978, and the latest year by size.
-// Tap for the full screen (release schedule, every chart, hold to read a year).
-// Share as PDF: two 16:9 slides.
+// How big new single-family homes are, over time, from the U.S. Census Bureau:
+// - the median size of homes started (since 1999) and completed (since 1987), quarterly,
+//   seasonally adjusted (Quarterly Starts and Completions by Purpose and Design, via FRED);
+// - homes sold each year since 1999 in Census's six size groups (under 1,400 up to 4,000+),
+//   and Census's published median and average (since 1978), from Characteristics of New
+//   Housing: one small Excel file a year (June or July) the phone reads itself.
+// Needs your FRED key (Setup) for the quarterly line; without it, the built-in copy shows.
+// Small widget: the quarterly median, started vs completed, since 1987.
+// Tap for the full screen (release schedule, every chart, hold to read a date).
+// Share as PDF: three 16:9 slides.
 
 // ---- Update check (every 6 hours; one shared request for all the Housing Widgets) ----
 // When GitHub has a newer version of this widget: a thin yellow glow around the
@@ -197,6 +199,126 @@ const CHARS_URLS = {
   sold: "https://www.census.gov/construction/chars/xls/soldsquarefeet_cust.xls",
 };
 const CHARS_PAGE = "https://www.census.gov/construction/chars/current.html";
+// The quarterly line: Census's median square feet of new single-family homes started and
+// completed (Quarterly Starts and Completions by Purpose and Design), seasonally adjusted,
+// through FRED with your own key (saved by Setup).
+const FRED_KEY = setting("fred_api_key", "");
+
+// ---------- FRED: ask only when needed (shared by every FRED widget) ----------
+// All widgets share one FRED key and FRED allows 120 requests a minute, so:
+// - every answer is saved in one cache all widgets share (Documents/fred-cache);
+// - a series is asked again only after its next scheduled release (FRED's own release
+//   calendar, re-read weekly); if the new number isn't in yet, at most every 3 hours;
+//   daily and month-to-date series at most hourly; anything at least weekly;
+// - a shared log keeps everyone under 90 requests a minute; on "429 Too Many Requests"
+//   the app waits and tries again, the home-screen widget keeps the saved answer;
+// - FRED_FORCE (the Fix panel's Retry now) skips the cache.
+// tools/fred_gate.js is the master copy; tools/sync_fred_gate.py puts it in each widget.
+let FRED_FORCE = false;
+const FRED_DIR = "fred-cache";
+function fredFm() { const fm = FileManager.local(), d = fm.joinPath(fm.documentsDirectory(), FRED_DIR); try { if (!fm.fileExists(d)) fm.createDirectory(d, true); } catch (e) {} return { fm, d }; }
+function fredRead(name) { try { const { fm, d } = fredFm(), p = fm.joinPath(d, name); return fm.fileExists(p) ? JSON.parse(fm.readString(p)) : null; } catch (e) { return null; } }
+function fredWrite(name, o) { try { const { fm, d } = fredFm(); fm.writeString(fm.joinPath(d, name), JSON.stringify(o)); } catch (e) {} }
+function fredKeyOf(url) {
+  const q = url.replace(/[?&]api_key=[^&]*/, "").replace("https://api.stlouisfed.org/fred/", "");
+  let h = 2166136261;
+  for (let i = 0; i < q.length; i++) { h ^= q.charCodeAt(i); h = Math.imul(h, 16777619) >>> 0; }
+  return (q.match(/series_id=([A-Za-z0-9_]+)/) || q.match(/release_id=(\d+)/) || ["", "x"])[1] + "-" + h.toString(16) + ".json";
+}
+// Central time, as "YYYY-MM-DD" and the hour
+function fredCT(ms) {
+  const t = new Date(ms), p = {};
+  try { new Intl.DateTimeFormat("en-US", { timeZone: "America/Chicago", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", hour12: false }).formatToParts(t).forEach((x) => { p[x.type] = x.value; }); }
+  catch (e) { const u = new Date(ms - 6 * 3600e3); return { day: u.toISOString().slice(0, 10), hour: u.getUTCHours() }; }
+  return { day: `${p.year}-${p.month}-${p.day}`, hour: +p.hour % 24 };
+}
+// keep under FRED's limit: a request log all widgets share
+async function fredSlot() {
+  const maxWait = config.runsInWidget ? 3000 : 90000, t0 = Date.now();
+  for (;;) {
+    const now = Date.now(), log = (fredRead("log.json") || []).filter((t) => now - t < 60000);
+    if (log.length < 90 || now - t0 > maxWait) { log.push(now); fredWrite("log.json", log); return; }
+    await new Promise((r) => Timer.schedule(Math.min(60000 - (now - log[0]) + 100, 3000), false, r));
+  }
+}
+async function fredFetch(url, secs) {
+  for (let attempt = 0; ; attempt++) {
+    await fredSlot();
+    const r = new Request(url);
+    r.timeoutInterval = secs || 20;
+    let j = null, failed = null;
+    try { j = await r.loadJSON(); } catch (e) { failed = e; }
+    const code = (r.response && r.response.statusCode) || 0;
+    if (code === 429) {
+      if (!config.runsInWidget && attempt < 2) { await new Promise((res) => Timer.schedule(attempt ? 30000 : 15000, false, res)); continue; }
+      const e = new Error("api.stlouisfed.org answered HTTP 429: too many requests this minute (all your widgets share one FRED key); try again in a minute");
+      e.code = 429; throw e;
+    }
+    if (failed) throw new Error(`couldn't reach api.stlouisfed.org (${String((failed && failed.message) || failed).slice(0, 60)})`);
+    if (code >= 400 && !(j && j.error_message)) throw new Error(`api.stlouisfed.org answered HTTP ${code}`);
+    return { j, ok: code < 400 && j && !j.error_message };
+  }
+}
+// a series' release dates (past and scheduled), from FRED's calendar: which release a
+// series belongs to is asked once; each release's dates are re-read weekly (series share them)
+async function fredReleaseDays(sid, key) {
+  const base = `https://api.stlouisfed.org/fred`;
+  try {
+    let idr = fredRead(`relid-${sid}.json`);
+    if (!idr || (idr.id == null && Date.now() - idr.at > 30 * 864e5)) {
+      const rel = (await fredFetch(`${base}/series/release?series_id=${sid}&api_key=${key}&file_type=json`)).j;
+      idr = { at: Date.now(), id: (rel && rel.releases && rel.releases[0] && rel.releases[0].id) || null };
+      fredWrite(`relid-${sid}.json`, idr);
+    }
+    if (idr.id == null) return null;
+    const rk = `reldates-${idr.id}.json`, kept = fredRead(rk);
+    if (kept && Date.now() - kept.at < 7 * 864e5) return kept.days;
+    try {
+      const r = (await fredFetch(`${base}/release/dates?release_id=${idr.id}&api_key=${key}&file_type=json&include_release_dates_with_no_data=true&sort_order=desc&limit=40`)).j;
+      const days = ((r && r.release_dates) || []).map((x) => x.date).sort();
+      fredWrite(rk, { at: Date.now(), days });
+      return days;
+    } catch (e) { return kept ? kept.days : null; }
+  } catch (e) { return null; }
+}
+// does this cached answer need asking again?
+async function fredDue(url, c) {
+  const now = Date.now(), age = now - c.at;
+  if (age > 7 * 864e5) return true; // weekly: revisions, missed releases
+  if (!/\/series\/observations\?/.test(url)) return age > (/\/release\/dates\?/.test(url) ? 7 * 864e5 : 864e5); // calendars and the like
+  const obs = (c.j && c.j.observations) || [], n = obs.length;
+  const gap = n > 1 ? (Date.parse(obs[n - 1].date) - Date.parse(obs[n - 2].date)) / 864e5 : 30;
+  if (gap < 6 || /[?&]frequency=/.test(url)) return age > 3600e3; // daily, or month-to-date averages
+  const sid = (url.match(/series_id=([A-Za-z0-9_]+)/) || [])[1];
+  const days = sid ? await fredReleaseDays(sid, (url.match(/api_key=([^&]+)/) || [])[1]) : null;
+  if (!days || !days.length) return age > 6 * 3600e3; // no calendar: every 6 hours
+  const ct = fredCT(now), fetched = fredCT(c.at);
+  // the latest release day that has started (from 7am Central)
+  const past = days.filter((d) => d < ct.day || (d === ct.day && ct.hour >= 7));
+  const last = past[past.length - 1];
+  if (!last) return false;
+  if (fetched.day < last || (fetched.day === last && fetched.hour < 7)) return true; // first look after a release
+  // released but the new number wasn't there: look again every 3 hours for 5 days
+  const daysSince = (Date.parse(ct.day) - Date.parse(last)) / 864e5;
+  return (c.changed || 0) < Date.parse(last + "T12:00:00Z") && daysSince <= 5 && age > 3 * 3600e3;
+}
+// the one way widgets ask FRED: returns FRED's JSON (with error_message when FRED says no)
+async function fredJSON(url, secs) {
+  const k = fredKeyOf(url), c = fredRead(k);
+  if (c && !FRED_FORCE && !(await fredDue(url, c))) return c.j;
+  let got;
+  try { got = await fredFetch(url, secs); }
+  catch (e) { if (c && e.code === 429 && config.runsInWidget) return c.j; throw e; }
+  if (got.ok) {
+    const lastOf = (j) => { const o = (j && j.observations) || []; return o.length ? o[o.length - 1].date + "=" + o[o.length - 1].value + "#" + o.length : JSON.stringify(j).length; };
+    const changed = !c || lastOf(c.j) !== lastOf(got.j) ? Date.now() : c.changed || c.at;
+    fredWrite(k, { at: Date.now(), changed, j: got.j });
+  }
+  return got.j;
+}
+// ---------- end FRED ----------
+
+const FRED_SERIES = { starts: "HOUSTSFLAM1FQ", comps: "COMPSFLAM1FQ" };
 const SHEETJS = ["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
                  "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"];
 const STORE_FILE = "new-home-size-v2.json";
@@ -215,13 +337,14 @@ const TZ = "America/Chicago";   // times are shown in Central time
 const GRAY = "#98989F";
 const AMBER = "#FF9F0A";
 const MEDC = "#FFD60A";    // the median
+const COMPLC = "#8E8E93";  // homes completed (quarterly)
 const AVGC = "#64A8FF";    // the average
 // Census's size buckets, smallest first (same colors everywhere)
 const LABELS = ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000–3,999", "4,000+"];
 const BUCKET_HEX = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B456C6"];
 
 // __BUILTIN__ is replaced with Census's numbers when the script is shipped
-const BUILTIN = {"sold":{"rows":[[1999,880,119,203,269,146,106,37],[2000,877,113,196,260,152,117,40],[2001,908,103,203,271,170,122,40],[2002,973,110,214,286,180,138,45],[2003,1086,118,235,323,203,153,53],[2004,1203,121,249,352,232,179,70],[2005,1283,116,260,365,255,201,85],[2006,1051,88,205,306,204,169,78],[2007,776,63,156,222,146,125,63],[2008,485,38,97,147,90,76,38],[2009,375,30,80,109,73,56,27],[2010,323,23,63,99,65,51,23],[2011,306,21,58,89,61,55,23],[2012,368,17,62,107,79,74,30],[2013,429,17,58,126,96,93,40],[2014,437,17,59,121,98,99,43],[2015,501,16,64,142,119,108,53],[2016,561,17,79,168,129,118,50],[2017,613,21,90,180,141,127,55],[2018,617,21,94,184,152,121,46],[2019,683,24,117,226,151,120,45],[2020,822,30,135,280,188,137,51],[2021,771,30,130,262,174,129,46],[2022,641,19,109,219,150,104,39],[2023,666,23,115,230,155,108,35],[2024,686,29,144,238,144,95,36],[2025,678,29,144,236,134,93,41]],"med":[[1978,1650,1750],[1979,1650,1760],[1980,1570,1700],[1981,1560,1710],[1982,1530,1690],[1983,1580,1740],[1984,1610,1790],[1985,1590,1760],[1986,1650,1810],[1987,1760,1900],[1988,1800,1960],[1989,1860,2000],[1990,1890,2050],[1991,1900,2050],[1992,1900,2060],[1993,1900,2060],[1994,1900,2050],[1995,1880,2050],[1996,1940,2090],[1997,1960,2140],[1998,2000,2170],[1999,2033,2221],[2000,2077,2265],[2001,2099,2282],[2002,2134,2301],[2003,2125,2315],[2004,2169,2366],[2005,2235,2414],[2006,2237,2456],[2007,2235,2479],[2008,2234,2473],[2009,2202,2422],[2010,2255,2457],[2011,2295,2494],[2012,2390,2585],[2013,2478,2662],[2014,2526,2707],[2015,2524,2724],[2016,2466,2650],[2017,2457,2645],[2018,2435,2602],[2019,2322,2518],[2020,2318,2502],[2021,2315,2492],[2022,2328,2503],[2023,2286,2470],[2024,2210,2404],[2025,2194,2409]]}};
+const BUILTIN = {"sold":{"rows":[[1999,880,119,203,269,146,106,37],[2000,877,113,196,260,152,117,40],[2001,908,103,203,271,170,122,40],[2002,973,110,214,286,180,138,45],[2003,1086,118,235,323,203,153,53],[2004,1203,121,249,352,232,179,70],[2005,1283,116,260,365,255,201,85],[2006,1051,88,205,306,204,169,78],[2007,776,63,156,222,146,125,63],[2008,485,38,97,147,90,76,38],[2009,375,30,80,109,73,56,27],[2010,323,23,63,99,65,51,23],[2011,306,21,58,89,61,55,23],[2012,368,17,62,107,79,74,30],[2013,429,17,58,126,96,93,40],[2014,437,17,59,121,98,99,43],[2015,501,16,64,142,119,108,53],[2016,561,17,79,168,129,118,50],[2017,613,21,90,180,141,127,55],[2018,617,21,94,184,152,121,46],[2019,683,24,117,226,151,120,45],[2020,822,30,135,280,188,137,51],[2021,771,30,130,262,174,129,46],[2022,641,19,109,219,150,104,39],[2023,666,23,115,230,155,108,35],[2024,686,29,144,238,144,95,36],[2025,678,29,144,236,134,93,41]],"med":[[1978,1650,1750],[1979,1650,1760],[1980,1570,1700],[1981,1560,1710],[1982,1530,1690],[1983,1580,1740],[1984,1610,1790],[1985,1590,1760],[1986,1650,1810],[1987,1760,1900],[1988,1800,1960],[1989,1860,2000],[1990,1890,2050],[1991,1900,2050],[1992,1900,2060],[1993,1900,2060],[1994,1900,2050],[1995,1880,2050],[1996,1940,2090],[1997,1960,2140],[1998,2000,2170],[1999,2033,2221],[2000,2077,2265],[2001,2099,2282],[2002,2134,2301],[2003,2125,2315],[2004,2169,2366],[2005,2235,2414],[2006,2237,2456],[2007,2235,2479],[2008,2234,2473],[2009,2202,2422],[2010,2255,2457],[2011,2295,2494],[2012,2390,2585],[2013,2478,2662],[2014,2526,2707],[2015,2524,2724],[2016,2466,2650],[2017,2457,2645],[2018,2435,2602],[2019,2322,2518],[2020,2318,2502],[2021,2315,2492],[2022,2328,2503],[2023,2286,2470],[2024,2210,2404],[2025,2194,2409]]},"fred":{"starts":[["1999-01",2019],["1999-04",2028],["1999-07",2017],["1999-10",2035],["2000-01",2109],["2000-04",2039],["2000-07",2072],["2000-10",2087],["2001-01",2119],["2001-04",2124],["2001-07",2051],["2001-10",2087],["2002-01",2107],["2002-04",2083],["2002-07",2103],["2002-10",2153],["2003-01",2134],["2003-04",2126],["2003-07",2143],["2003-10",2117],["2004-01",2175],["2004-04",2138],["2004-07",2124],["2004-10",2193],["2005-01",2263],["2005-04",2250],["2005-07",2242],["2005-10",2238],["2006-01",2272],["2006-04",2292],["2006-07",2230],["2006-10",2256],["2007-01",2309],["2007-04",2230],["2007-07",2209],["2007-10",2201],["2008-01",2206],["2008-04",2216],["2008-07",2082],["2008-10",2131],["2009-01",2106],["2009-04",2087],["2009-07",2091],["2009-10",2145],["2010-01",2151],["2010-04",2174],["2010-07",2159],["2010-10",2181],["2011-01",2336],["2011-04",2279],["2011-07",2236],["2011-10",2306],["2012-01",2320],["2012-04",2312],["2012-07",2295],["2012-10",2321],["2013-01",2472],["2013-04",2446],["2013-07",2491],["2013-10",2465],["2014-01",2478],["2014-04",2472],["2014-07",2469],["2014-10",2445],["2015-01",2519],["2015-04",2478],["2015-07",2440],["2015-10",2442],["2016-01",2465],["2016-04",2386],["2016-07",2391],["2016-10",2440],["2017-01",2392],["2017-04",2385],["2017-07",2373],["2017-10",2374],["2018-01",2435],["2018-04",2346],["2018-07",2324],["2018-10",2316],["2019-01",2347],["2019-04",2257],["2019-07",2262],["2019-10",2252],["2020-01",2280],["2020-04",2263],["2020-07",2273],["2020-10",2265],["2021-01",2284],["2021-04",2299],["2021-07",2326],["2021-10",2335],["2022-01",2310],["2022-04",2298],["2022-07",2283],["2022-10",2207],["2023-01",2256],["2023-04",2180],["2023-07",2214],["2023-10",2145],["2024-01",2139],["2024-04",2161],["2024-07",2142],["2024-10",2194],["2025-01",2187],["2025-04",2119],["2025-07",2166],["2025-10",2179],["2026-01",2205],["2026-04",2178],["2026-07",2164]],"comps":[["1987-01",1725],["1987-04",1730],["1987-07",1755],["1987-10",1800],["1988-01",1825],["1988-04",1825],["1988-07",1800],["1988-10",1810],["1989-01",1805],["1989-04",1835],["1989-07",1880],["1989-10",1850],["1990-01",1935],["1990-04",1890],["1990-07",1890],["1990-10",1940],["1991-01",1920],["1991-04",1870],["1991-07",1850],["1991-10",1920],["1992-01",1925],["1992-04",1900],["1992-07",1895],["1992-10",1945],["1993-01",1945],["1993-04",1945],["1993-07",1945],["1993-10",1945],["1994-01",1910],["1994-04",1945],["1994-07",1930],["1994-10",1945],["1995-01",1945],["1995-04",1930],["1995-07",1870],["1995-10",1915],["1996-01",1935],["1996-04",1945],["1996-07",1975],["1996-10",1965],["1997-01",1985],["1997-04",1965],["1997-07",1945],["1997-10",2000],["1998-01",2000],["1998-04",1985],["1998-07",2000],["1998-10",2015],["1999-01",2032],["1999-04",2046],["1999-07",1998],["1999-10",2026],["2000-01",2071],["2000-04",2043],["2000-07",2048],["2000-10",2067],["2001-01",2109],["2001-04",2111],["2001-07",2098],["2001-10",2094],["2002-01",2140],["2002-04",2088],["2002-07",2085],["2002-10",2139],["2003-01",2121],["2003-04",2154],["2003-07",2106],["2003-10",2144],["2004-01",2139],["2004-04",2142],["2004-07",2132],["2004-10",2145],["2005-01",2187],["2005-04",2191],["2005-07",2231],["2005-10",2272],["2006-01",2195],["2006-04",2251],["2006-07",2308],["2006-10",2249],["2007-01",2302],["2007-04",2245],["2007-07",2258],["2007-10",2272],["2008-01",2242],["2008-04",2153],["2008-07",2231],["2008-10",2211],["2009-01",2248],["2009-04",2159],["2009-07",2140],["2009-10",2053],["2010-01",2139],["2010-04",2098],["2010-07",2207],["2010-10",2180],["2011-01",2249],["2011-04",2208],["2011-07",2242],["2011-10",2220],["2012-01",2301],["2012-04",2256],["2012-07",2337],["2012-10",2308],["2013-01",2311],["2013-04",2394],["2013-07",2404],["2013-10",2416],["2014-01",2479],["2014-04",2443],["2014-07",2462],["2014-10",2465],["2015-01",2462],["2015-04",2460],["2015-07",2488],["2015-10",2482],["2016-01",2448],["2016-04",2443],["2016-07",2413],["2016-10",2401],["2017-01",2444],["2017-04",2451],["2017-07",2377],["2017-10",2414],["2018-01",2410],["2018-04",2419],["2018-07",2335],["2018-10",2399],["2019-01",2318],["2019-04",2351],["2019-07",2276],["2019-10",2275],["2020-01",2245],["2020-04",2246],["2020-07",2258],["2020-10",2281],["2021-01",2217],["2021-04",2283],["2021-07",2281],["2021-10",2293],["2022-01",2265],["2022-04",2325],["2022-07",2309],["2022-10",2314],["2023-01",2287],["2023-04",2244],["2023-07",2221],["2023-10",2199],["2024-01",2175],["2024-04",2101],["2024-07",2169],["2024-10",2155],["2025-01",2168],["2025-04",2147],["2025-07",2167],["2025-10",2097],["2026-01",2187],["2026-04",2102],["2026-07",2150]],"asOf":"2026-11-18"}};
 
 // the reader for Census's Excel files (plain browser JavaScript, run in a hidden web page)
 const CHARS_PARSE_JS = `// Reads Census's "Characteristics of New Housing" square-feet table (one old-style Excel file
@@ -324,7 +447,35 @@ const lastYear = (d) => (d && d.rows && d.rows.length ? d.rows[d.rows.length - 1
 function current() {
   const s = readStore();
   if (s && lastYear(s.data.sold) >= lastYear(BUILTIN.sold)) return s;
-  return { data: BUILTIN, lastModified: (s && s.lastModified) || {}, checked: s ? s.checked : 0, errors: s ? s.errors : null, builtIn: true };
+  return { data: BUILTIN, lastModified: (s && s.lastModified) || {}, checked: s ? s.checked : 0, errors: s ? s.errors : null, builtIn: true,
+    fred: s ? s.fred : null, fredError: s ? s.fredError : null };
+}
+// the quarterly medians: what FRED last gave, or the built-in copy when it's newer
+const lastQ = (f) => (f && f.starts && f.starts.length ? f.starts[f.starts.length - 1][0] : "");
+function fredOf(s) { return s.fred && lastQ(s.fred) >= lastQ(BUILTIN.fred) ? s.fred : BUILTIN.fred; }
+async function fetchFred() {
+  if (!FRED_KEY) throw new Error("no FRED key on this phone: run the Setup script once to add it");
+  const out = {};
+  for (const [k, id] of Object.entries(FRED_SERIES)) {
+    const j = await fredJSON(`https://api.stlouisfed.org/fred/series/observations?series_id=${id}&api_key=${FRED_KEY}&file_type=json&observation_start=1987-01-01`);
+    if (j.error_message) throw new Error("FRED: " + j.error_message);
+    const obs = (j.observations || []).filter((o) => o.value !== "." && isFinite(parseFloat(o.value))).map((o) => [o.date.slice(0, 7), Math.round(parseFloat(o.value))]);
+    if (obs.length < 20) throw new Error(`FRED returned only ${obs.length} quarters of ${id}`);
+    out[k] = obs;
+  }
+  return out;
+}
+// FRED's own cache decides when to ask again (after each scheduled release), so this is cheap
+async function refreshFred(s) {
+  try {
+    const f = await fetchFred();
+    s = { ...s, fred: { ...f, at: Date.now() } };
+    delete s.fredError;
+  } catch (e) {
+    s = { ...s, fredError: String(e.message || e) };
+  }
+  writeStore(s);
+  return s;
 }
 
 // ---------- Reading Census's files ----------
@@ -368,14 +519,14 @@ async function refresh(force) {
       errors[kind] = String(e.message || e);
     }
   }
-  s = { data, lastModified, checked: Date.now(), errors: Object.keys(errors).length ? errors : null };
+  s = { data, lastModified, checked: Date.now(), errors: Object.keys(errors).length ? errors : null, fred: s.fred, fredError: s.fredError };
   writeStore(s);
   return s;
 }
 async function refreshWithin(seconds, force) {
   let timer;
   const deadline = new Promise((res) => { timer = Timer.schedule(seconds * 1000, false, () => res(null)); });
-  const r = await Promise.race([refresh(force), deadline]);
+  const r = await Promise.race([refresh(force).then(refreshFred), deadline]);
   try { timer.invalidate(); } catch (e) {}
   return r || { ...current(), errors: { census: "census.gov took too long" } };
 }
@@ -395,9 +546,17 @@ function shapeKind(d, name) {
   (d.med || []).forEach((m) => { out.medYears.push(m[0]); out.med.push(m[1]); out.avg.push(m[2]); });
   return out;
 }
+// a quarter as a point on a year axis ("2026-07" is Q3 2026, drawn mid-quarter)
+const qT = (d) => +d.slice(0, 4) + (+d.slice(5, 7) - 1) / 12 + 0.125;
+const qL = (d) => "Q" + (Math.floor((+d.slice(5, 7) - 1) / 3) + 1) + " " + d.slice(0, 4);
+function shapeQ(f) {
+  const one = (a) => ({ d: (a || []).map((x) => x[0]), t: (a || []).map((x) => qT(x[0])), v: (a || []).map((x) => x[1]) });
+  return { starts: one(f.starts), comps: one(f.comps) };
+}
 function shape(s) {
   const kinds = [shapeKind(s.data.sold, "Sold")].filter((k) => k.years.length);
-  return { kinds, sched: schedule(s, kinds), errors: s.errors || null, checked: s.checked || 0 };
+  const q = shapeQ(fredOf(s));
+  return { kinds, q, sched: schedule(s, kinds, q), errors: s.errors || null, checked: s.checked || 0, fredError: s.fredError || (!FRED_KEY ? "no FRED key on this phone: run the Setup script once to add it" : null) };
 }
 
 // ---------- Release schedule ----------
@@ -407,7 +566,25 @@ function ct(ms, withTime) {
   if (withTime) { o.hour = "numeric"; o.minute = "2-digit"; }
   return new Date(ms).toLocaleString("en-US", o);
 }
-function schedule(s, kinds) {
+function schedule(s, kinds, q) {
+  const rows = [];
+  // the quarterly medians: Census posts a quarter about 7 weeks after it ends
+  if (q && q.starts.d.length) {
+    const last = q.starts.d[q.starts.d.length - 1], y = +last.slice(0, 4), m = +last.slice(5, 7);
+    const due = Date.UTC(y, m - 1 + 6, 1, 17) + 49 * DAY; // the next quarter's end, plus 7 weeks
+    const late = Date.now() > due + 21 * DAY;
+    const ferr = s.fredError || (!FRED_KEY ? "no FRED key on this phone: run the Setup script once to add it" : null);
+    rows.push({
+      name: "Census quarterly starts and completions (via FRED)", latest: qL(last), next: ct(due), every: "quarterly, about 7 weeks after the quarter",
+      late, lateBy: late ? Math.round((Date.now() - due) / DAY) : 0, due: ct(due),
+      why: ferr ? ferr : "Census hasn't posted the next quarter of its Quarterly Starts and Completions by Purpose and Design yet",
+      checked: s.fred && s.fred.at ? "last asked FRED " + ct(s.fred.at, true) : "built-in numbers",
+      err: !late && ferr ? ferr : "",
+    });
+  }
+  return rows.concat(scheduleYearly(s, kinds));
+}
+function scheduleYearly(s, kinds) {
   const y = Math.max(...kinds.map((k) => k.years[k.years.length - 1]));
   // Census posts a year's numbers in June or July of the next year (2025's came July 1, 2026)
   const due = Date.UTC(y + 2, 6, 1, 17), late = Date.now() > due + 21 * DAY;
@@ -427,40 +604,38 @@ function schedule(s, kinds) {
 // ---------- Widget face ----------
 function smallImage(M) {
   const W = 170, ctx = newCanvas(W, W);
-  const k = M.kinds[0];
   drawText(ctx, "New Home Size", new Rect(12, 10, 120, 17), Font.semiboldSystemFont(13), "#FFFFFF", "left");
-  if (!k) { drawText(ctx, "No data yet", new Rect(12, 70, 146, 17), Font.mediumSystemFont(12), GRAY, "left"); return ctx.getImage(); }
-  const late = M.sched.some((r) => r.late);
-  drawText(ctx, late ? "late" : "’" + String(k.years[k.years.length - 1]).slice(2), new Rect(W - 52, 12, 40, 14), Font.semiboldSystemFont(10), late ? AMBER : GRAY, "right");
-  // the median new home sold, and its change over 10 years
-  const n = k.med.length, m = k.med[n - 1], ago = k.medYears.indexOf(k.medYears[n - 1] - 10);
-  drawText(ctx, "Median, sold", new Rect(12, 31, 80, 12), Font.mediumSystemFont(9.5), GRAY, "left");
-  drawText(ctx, m.toLocaleString("en-US"), new Rect(12, 41, 90, 30), Font.boldSystemFont(26), MEDC, "left");
-  drawText(ctx, "sq ft", new Rect(12 + 14.5 * String(m.toLocaleString("en-US")).length + 4, 52, 40, 16), Font.mediumSystemFont(11), GRAY, "left");
-  if (ago >= 0) {
-    const d = m - k.med[ago];
-    drawText(ctx, (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d).toLocaleString("en-US") + " vs ’" + String(k.medYears[ago]).slice(2), new Rect(W - 82, 31, 70, 12), Font.semiboldSystemFont(9.5), GRAY, "right");
+  const st = M.q.starts, cp = M.q.comps;
+  if (!st.v.length) { drawText(ctx, "No data yet", new Rect(12, 70, 146, 17), Font.mediumSystemFont(12), GRAY, "left"); return ctx.getImage(); }
+  const n = st.v.length, last = st.d[n - 1], late = M.sched.some((r) => r.late);
+  drawText(ctx, late ? "late" : "Q" + qL(last).slice(1, 2) + " ’" + last.slice(2, 4), new Rect(W - 62, 12, 50, 14), Font.semiboldSystemFont(10), late ? AMBER : GRAY, "right");
+  // the median new home started, and its change over a year
+  const m = st.v[n - 1];
+  drawText(ctx, "Median, homes started", new Rect(12, 31, 110, 12), Font.mediumSystemFont(9.5), GRAY, "left");
+  if (n > 4) {
+    const dd = m - st.v[n - 5];
+    drawText(ctx, (dd > 0 ? "+" : dd < 0 ? "−" : "") + Math.abs(dd).toLocaleString("en-US") + " y/y", new Rect(W - 62, 31, 50, 12), Font.semiboldSystemFont(9.5), GRAY, "right");
   }
-  // the median, every year Census has (since 1978)
-  const xs = k.medYears, ys = k.med;
-  const lo = Math.min(...ys), hi = Math.max(...ys), x0 = 12, x1 = 158, y0 = 78, y1 = 112;
-  const X = (i) => x0 + (i / Math.max(1, xs.length - 1)) * (x1 - x0), Y = (v) => y1 - ((v - lo) / Math.max(1, hi - lo)) * (y1 - y0);
-  const p = new Path();
-  ys.forEach((v, i) => { const pt = new Point(X(i), Y(v)); if (i) p.addLine(pt); else p.move(pt); });
-  ctx.addPath(p); ctx.setStrokeColor(new Color(MEDC)); ctx.setLineWidth(2); ctx.strokePath();
-  ctx.setFillColor(new Color(MEDC)); ctx.fillEllipse(new Rect(X(ys.length - 1) - 2.5, Y(ys[ys.length - 1]) - 2.5, 5, 5));
-  drawText(ctx, "’" + String(xs[0]).slice(2), new Rect(12, 114, 30, 11), Font.systemFont(8.5), GRAY, "left");
-  // the latest year by size: one bar in Census's six buckets
-  const b = k.b[k.b.length - 1];
-  let x = 12;
-  b.forEach((v, j) => {
-    const w = (146 * v) / 100;
-    ctx.setFillColor(new Color(BUCKET_HEX[j])); ctx.fillRect(new Rect(x, 128, Math.max(0, w - (j < 5 ? 1 : 0)), 9));
-    x += w;
-  });
-  const sm = k.small[k.small.length - 1], lg = k.large[k.large.length - 1];
-  drawText(ctx, "<1,800: " + Math.round(sm) + "%", new Rect(12, 141, 80, 14), Font.semiboldSystemFont(10.5), BUCKET_HEX[0], "left");
-  drawText(ctx, "3,000+: " + Math.round(lg) + "%", new Rect(84, 141, 74, 14), Font.semiboldSystemFont(10.5), BUCKET_HEX[5], "right");
+  const big = m.toLocaleString("en-US");
+  drawText(ctx, big, new Rect(12, 41, 90, 30), Font.boldSystemFont(26), MEDC, "left");
+  drawText(ctx, "sq ft", new Rect(12 + 14.5 * big.length + 4, 52, 40, 16), Font.mediumSystemFont(11), GRAY, "left");
+  // the hero chart: started (since 1999) over completed (since 1987), quarterly
+  const t0 = Math.min(cp.t.length ? cp.t[0] : st.t[0], st.t[0]), t1 = st.t[n - 1];
+  const all = st.v.concat(cp.v), lo = Math.min(...all), hi = Math.max(...all);
+  const x0 = 12, x1 = 158, y0 = 78, y1 = 144;
+  const X = (t) => x0 + ((t - t0) / Math.max(0.25, t1 - t0)) * (x1 - x0), Y = (v) => y1 - ((v - lo) / Math.max(1, hi - lo)) * (y1 - y0);
+  function line(ts, vs, hex, w) {
+    const p = new Path();
+    ts.forEach((t, i) => { const pt = new Point(X(t), Y(vs[i])); if (i) p.addLine(pt); else p.move(pt); });
+    ctx.addPath(p); ctx.setStrokeColor(new Color(hex)); ctx.setLineWidth(w); ctx.strokePath();
+  }
+  if (cp.v.length) line(cp.t, cp.v, COMPLC, 1.2);
+  line(st.t, st.v, MEDC, 2);
+  ctx.setFillColor(new Color(MEDC)); ctx.fillEllipse(new Rect(X(t1) - 2.5, Y(m) - 2.5, 5, 5));
+  drawText(ctx, "’" + String(Math.floor(t0)).slice(2), new Rect(12, 148, 30, 11), Font.systemFont(8.5), GRAY, "left");
+  drawText(ctx, "’" + last.slice(2, 4), new Rect(128, 148, 30, 11), Font.systemFont(8.5), GRAY, "right");
+  drawText(ctx, "started", new Rect(46, 148, 36, 11), Font.semiboldSystemFont(8.5), MEDC, "right");
+  drawText(ctx, "completed", new Rect(86, 148, 48, 11), Font.semiboldSystemFont(8.5), COMPLC, "left");
   return ctx.getImage();
 }
 function finishWidget(img) {
@@ -937,12 +1112,18 @@ const PAGE_HTML = `<!DOCTYPE html>
 </head>
 <body>
 <div class="ticker">New Home Size</div>
-<div class="name">New single-family homes sold, by square feet · U.S. Census Bureau</div>
+<div class="name">New single-family homes by square feet · U.S. Census Bureau</div>
 <div class="hint" id="progress"></div>
 <div class="hint loading" id="loading">Loading…</div>
 <div class="hint err" id="err" style="display:none"></div>
 <div id="blocks" style="display:none">
   <div><div class="schedHead"><span>Release schedule</span><span>latest · next update (Central)</span></div><div class="sched" id="sched"></div></div>
+  <div>
+    <div class="h2">Median size, homes started and completed (quarterly)</div>
+    <div class="ro" id="ro0"></div>
+    <div class="wrap"><svg class="chart" id="c0"></svg><div class="touch" id="t0"></div></div>
+    <div class="legend" id="lg0"></div>
+  </div>
   <div>
     <div class="h2">New homes sold, by size</div>
     <div class="regions" id="pick" style="display:none"></div>
@@ -969,7 +1150,8 @@ const PAGE_HTML = `<!DOCTYPE html>
 var D = __DATA__;
 var COLORS = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B456C6"];
 var LABELS = ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000–3,999", "4,000+"];
-var MEDC = "#FFD60A", AVGC = "#64A8FF";
+var MEDC = "#FFD60A", AVGC = "#64A8FF", COMPLC = "#8E8E93";
+function qLab(d) { return "Q" + (Math.floor((+d.slice(5, 7) - 1) / 3) + 1) + " " + d.slice(0, 4); }
 var state = { k: 0, cur: {} };
 
 function el(id) { return document.getElementById(id); }
@@ -1034,6 +1216,21 @@ function pick(id, xs) {
   return best;
 }
 
+// 0. The hero: Census's quarterly medians, homes started (since 1999) and completed (since 1987)
+function drawQuarterly() {
+  var svg = el("c0"), st = D.q.starts, cp = D.q.comps;
+  if (!st.v.length) { svg.innerHTML = ""; el("ro0").textContent = "No quarterly numbers yet"; return; }
+  var vals = st.v.concat(cp.v), x0 = Math.floor(Math.min(st.t[0], cp.t.length ? cp.t[0] : st.t[0])), x1 = Math.ceil(st.t[st.t.length - 1]);
+  var R = range(vals, 100), F = frame(svg, x0, x1, R.lo, R.hi, R.st, sq), out = F.head;
+  if (cp.v.length) out += path(F, cp.t, cp.v, COMPLC, 1.4);
+  out += path(F, st.t, st.v, MEDC, 2.4);
+  var i = pick("c0", st.t), j = cp.t.length ? pick("c0", cp.t) : -1, items = [{ y: F.Y(st.v[i]), v: sq(st.v[i]), c: MEDC }];
+  if (j >= 0) items.push({ y: F.Y(cp.v[j]), v: sq(cp.v[j]), c: COMPLC });
+  svg.innerHTML = out + cursorAt(F, state.cur.c0 != null ? st.t[i] : null) + sideLabels(F, items);
+  var yy = i >= 4 ? " · " + signed(st.v[i] - st.v[i - 4], " sq ft y/y") : "";
+  el("ro0").innerHTML = "Started " + qLab(st.d[i]) + ": " + sq(st.v[i]) + " sq ft <span>" + yy + (j >= 0 ? " · completed " + qLab(cp.d[j]) + ": " + sq(cp.v[j]) : "") + "</span>";
+  el("lg0").innerHTML = '<span><i style="background:' + MEDC + '"></i>Homes started (since 1999)</span><span><i style="background:' + COMPLC + '"></i>Homes completed (since 1987)</span>';
+}
 // 1. New homes by size: stacked shares by year
 function drawSizes() {
   var s = K(), svg = el("c1"), n = s.years.length;
@@ -1092,10 +1289,12 @@ function renderSched() {
 function renderPicker() {
   el("pick").innerHTML = D.kinds.map(function (s, k) { return '<button data-k="' + k + '"' + (k === state.k ? ' class="on"' : '') + '>' + esc(s.name) + '</button>'; }).join("");
 }
-function renderCharts() { drawSizes(); drawMedians(); drawSmallLarge(); }
+function renderCharts() { drawQuarterly(); drawSizes(); drawMedians(); drawSmallLarge(); }
 function renderAll() {
   renderSched(); renderPicker(); renderCharts();
-  el("note").textContent = "Source: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes sold in the U.S. each year, " +
+  el("note").textContent = "Quarterly medians: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, through FRED (HOUSTSFLAM1FQ for homes started, since 1999; COMPSFLAM1FQ for homes completed, since 1987): median square feet of new single-family homes, seasonally adjusted." +
+    (D.fredError ? " Last FRED request: " + D.fredError + "." : "") + " " +
+    "Homes sold: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes sold in the U.S. each year, " +
     "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), since 1999, and Census’s published median and average, since 1978. " +
     "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers once, in June or July; the phone looks at its file monthly (weekly from mid-June until the new year’s numbers are in) and reads it only when it changed.";
   el("progress").textContent = D.progress || "";
@@ -1109,9 +1308,9 @@ function readAt(id, e) {
   if (!F) return;
   var f = Math.max(0, Math.min(1, (e.clientX - r.left - F.L) / (F.R - F.L)));
   state.cur[id] = F.x0 + f * (F.x1 - F.x0);
-  if (id === "c1") drawSizes(); else if (id === "c2") drawMedians(); else drawSmallLarge();
+  if (id === "c0") drawQuarterly(); else if (id === "c1") drawSizes(); else if (id === "c2") drawMedians(); else drawSmallLarge();
 }
-["1", "2", "3"].forEach(function (k) {
+["0", "1", "2", "3"].forEach(function (k) {
   var layer = el("t" + k), id = "c" + k;
   layer.addEventListener("pointerdown", function (e) { held = id; readAt(id, e); });
   layer.addEventListener("pointermove", function (e) { if (held === id) readAt(id, e); });
@@ -1151,8 +1350,9 @@ window.update = function (n) {
 };
 window.shareInfo = function () { var s = K(); return { title: "New Home Size", name: s ? s.name : "", asOf: s ? String(s.years[s.years.length - 1]) : "" }; };
 
-// Share as PDF: two 16:9 slides. 1) new homes by size (the kind on screen); 2) the medians,
-// completed vs sold, and the small and large shares, side by side. Each headline states the point.
+// Share as PDF: three 16:9 slides. 1) the quarterly medians, started and completed; 2) new homes
+// sold by size; 3) the median and average sold, and the small and large shares, side by side.
+// Each headline states the point.
 window.printPdf = function (jsPDF, fonts) {
   var W = 792, H = 445.5;
   var doc = new jsPDF({ unit: "pt", format: [W, H], orientation: "landscape" });
@@ -1166,7 +1366,7 @@ window.printPdf = function (jsPDF, fonts) {
   var PC = [[52, 128, 196], [50, 128, 62], [196, 152, 30], [214, 118, 60], [196, 64, 58], [146, 62, 170]];
   var CC = [179, 134, 0], CS = [10, 98, 208];
   function font(bold, size, c) { doc.setFont(FACE, bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(c[0], c[1], c[2]); }
-  var pages = 2;
+  var pages = 3;
   function headline(text) {
     var size = 21, lines;
     do { font(true, size, INK); lines = doc.splitTextToSize(text, W - 72); size -= 1; } while (lines.length > 1 && size > 15);
@@ -1227,13 +1427,13 @@ window.printPdf = function (jsPDF, fonts) {
       font(false, 9, INK); doc.text(it.t, x, y); x += it.w + 18;
     });
   }
-  function banner(page, through) {
+  function banner(page, through, srcOver) {
     var bh = 44, by = H - bh;
     doc.setFillColor(28, 28, 30); doc.rect(0, by, W, bh, "F");
     doc.setFillColor(201, 162, 39); doc.rect(W - 176, by + 6, 2, bh - 12, "F");
     font(false, 7.2, [235, 235, 240]);
     var src = "Source: U.S. Census Bureau, Characteristics of New Housing (Survey of Construction): new single-family homes sold in the U.S., by square feet of floor area, in Census's size groups; median and average as published by Census.";
-    doc.text(doc.splitTextToSize(src, W - 176 - 40 - 130), 28, by + 15);
+    doc.text(doc.splitTextToSize(srcOver || src, W - 176 - 40 - 130), 28, by + 15);
     font(false, 7.5, [200, 200, 205]);
     doc.text("Data through " + through, W - 188, by + 20, { align: "right" });
     doc.text(page + " of " + pages, W - 188, by + 31, { align: "right" });
@@ -1242,10 +1442,31 @@ window.printPdf = function (jsPDF, fonts) {
     doc.text("Size", W - 162, by + 34);
   }
 
+  // ---- 0. The quarterly medians ----
+  var qs = D.q.starts, qc = D.q.comps, qn = qs.v.length, top;
+  if (qn) {
+    var pkq = 0;
+    for (var a1 = 1; a1 < qn; a1++) if (qs.v[a1] > qs.v[pkq]) pkq = a1;
+    top = headline("The Median New Home Started in " + qLab(qs.d[qn - 1]) + " Was " + sq(qs.v[qn - 1]) + " Sq Ft" +
+      (pkq === qn - 1 ? ", a Record" : ", " + sq(qs.v[pkq] - qs.v[qn - 1]) + " Below the " + qLab(qs.d[pkq]) + " Peak"));
+    var qv = qs.v.concat(qc.v), qx0 = Math.floor(Math.min(qs.t[0], qc.t.length ? qc.t[0] : qs.t[0])), qx1 = Math.ceil(qs.t[qn - 1]);
+    var RQ = range(qv, 100);
+    titles(top, "Median Size of New Single-Family Homes Started and Completed", "Quarterly, sq ft, seasonally adjusted · " + qLab(qc.d.length ? qc.d[0] : qs.d[0]) + " to " + qLab(qs.d[qn - 1]), W / 2);
+    var FQ = frameP(top, 70, W - 120, qx0, qx1, RQ.lo, RQ.hi, RQ.st, sq);
+    if (qc.v.length) lineP(FQ, qc.t, qc.v, [150, 150, 156], 1.4);
+    lineP(FQ, qs.t, qs.v, CC, 2.4);
+    var eq = [{ y: FQ.Y(qs.v[qn - 1]), t: sq(qs.v[qn - 1]), r: "started", c: CC }];
+    if (qc.v.length) eq.push({ y: FQ.Y(qc.v[qc.v.length - 1]), t: sq(qc.v[qc.v.length - 1]), r: "completed", c: [120, 120, 126] });
+    endLabels(FQ, eq, 6);
+    legendP(FQ, [{ t: "Homes started (since 1999)", c: CC }, { t: "Homes completed (since 1987)", c: [150, 150, 156] }], W / 2 - 25);
+    banner(1, qLab(qs.d[qn - 1]), "Source: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, via FRED (HOUSTSFLAM1FQ, COMPSFLAM1FQ): median square feet of floor area, new single-family homes started and completed, seasonally adjusted.");
+    doc.addPage([W, H], "landscape");
+  } else pages = 2;
+
   // ---- 1. New homes by size ----
   var s = K(), n = s.years.length, lb = s.b[n - 1], y0 = s.years[0], y1 = s.years[n - 1], k10 = s.years.indexOf(y1 - 10);
   var now = s.small[n - 1], was = k10 >= 0 ? s.small[k10] : null, verb = s.name === "Sold" ? "Sold" : "Completed";
-  var top = headline(p0(now) + " of New Homes " + verb + " in " + y1 + " Were Under 1,800 Sq Ft" + (was != null ? ", " + (Math.round(now) > Math.round(was) ? "Up" : Math.round(now) < Math.round(was) ? "Down" : "the Same as") + " from " + p0(was) + " in " + (y1 - 10) : ""));
+  top = headline(p0(now) + " of New Homes " + verb + " in " + y1 + " Were Under 1,800 Sq Ft" + (was != null ? ", " + (Math.round(now) > Math.round(was) ? "Up" : Math.round(now) < Math.round(was) ? "Down" : "the Same as") + " from " + p0(was) + " in " + (y1 - 10) : ""));
   titles(top, "New Single-Family Homes " + verb + ", by Size", "Yearly, share of homes by square feet · " + y0 + " to " + y1, W / 2);
   var F = frameP(top, 70, W - 156, y0, y1, 0, 100, 10, function (v) { return v + "%"; }, H - 70);
   for (var k = 5; k >= 0; k--) {
@@ -1257,7 +1478,7 @@ window.printPdf = function (jsPDF, fonts) {
   var ends = [];
   for (var k2 = 0; k2 < 6; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: LABELS[k2], c: PC[k2] });
   endLabels(F, ends, 8);
-  banner(1, String(y1));
+  banner(qn ? 2 : 1, String(y1));
 
   // ---- 2. Medians, and small vs large ----
   doc.addPage([W, H], "landscape");
@@ -1288,7 +1509,7 @@ window.printPdf = function (jsPDF, fonts) {
   lineP(FR, s.years, s.small, PC[0], 2.2); lineP(FR, s.years, s.large, PC[5], 2.2);
   endLabels(FR, [{ y: FR.Y(s.small[n - 1]), t: p0(s.small[n - 1]), c: PC[0] }, { y: FR.Y(s.large[n - 1]), t: p0(s.large[n - 1]), c: PC[5] }], 6);
   legendP(FR, [{ t: "Under 1,800 sq ft", c: PC[0] }, { t: "3,000 sq ft or more", c: PC[5] }], cxR);
-  banner(2, String(Math.max(y1, cy || 0)));
+  banner(qn ? 3 : 2, String(Math.max(y1, cy || 0)));
   return doc;
 };
 
@@ -1316,7 +1537,7 @@ async function openFullScreen(s, check) {
       await sleep(400);
       if ((await ask("window.__rendered === true")) === true) break;
     }
-    let checked = !check;
+    let checked = false;
     const t0 = Date.now();
     while (isOpen()) {
       await sleep(700);
@@ -1324,7 +1545,7 @@ async function openFullScreen(s, check) {
       if ((await ask("window.__wantData === true")) === true) await push();
       if (!checked && Date.now() - t0 > 1200) {
         checked = true;
-        const fresh = await refreshWithin(60, false);
+        const fresh = check ? await refreshWithin(60, false) : await refreshFred(current());
         json = JSON.stringify({ ...shape(fresh), progress: progressOf(fresh, false) });
         if (isOpen()) await push();
       }
@@ -1339,6 +1560,12 @@ if (config.runsInWidget || PREVIEW_WIDGET_IN_APP) {
     let s = current();
     // the app normally keeps the numbers current; the widget looks itself only when it hasn't in weeks
     if ((Date.now() - (s.checked || 0)) / 864e5 > WIDGET_CHECK_DAYS) s = await refreshWithin(20, false);
+    else {
+      let timer;
+      const cap = new Promise((res) => { timer = Timer.schedule(15000, false, () => res(null)); });
+      s = (await Promise.race([refreshFred(s), cap])) || s;
+      try { timer.invalidate(); } catch (e) {}
+    }
     widget = finishWidget(smallImage(shape(s)));
   } catch (e) {
     widget = errorWidget(`Open the script in Scriptable once to load the numbers. (${e.message || e})`);
