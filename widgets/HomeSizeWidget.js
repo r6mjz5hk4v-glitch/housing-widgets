@@ -15,7 +15,7 @@ function setting(key, fallback) {
 // How big new single-family homes sold are, by square feet, over time, from the U.S. Census
 // Bureau's Characteristics of New Housing: homes sold each year since 1999 in Census's six size
 // groups (under 1,400 up to 4,000+), and Census's published median and average (since 1978).
-// One small Excel file, posted once a year around June 1; the phone reads it itself (at most
+// One small Excel file, posted once a year in June or July; the phone reads it itself (at most
 // weekly, only when it changed). No keys, no GitHub job.
 // Small widget: the median new home sold, its trend since 1978, and the latest year by size.
 // Tap for the full screen (release schedule, every chart, hold to read a year).
@@ -190,7 +190,7 @@ function updWV(wv) {
 // ---------- Config ----------
 // One source: the U.S. Census Bureau's "Characteristics of New Housing" table of new
 // single-family homes SOLD by square feet (one small Excel file). Census posts each year's
-// numbers once, around June 1. The phone downloads the file at most once a week (and reads it
+// numbers once a year, in June or July. The phone downloads the file at most once a week (and reads it
 // only when Census changed it), in a hidden web page with SheetJS. A copy of the numbers is
 // built into this script, so it works offline.
 const CHARS_URLS = {
@@ -402,14 +402,14 @@ function ct(ms, withTime) {
 }
 function schedule(s, kinds) {
   const y = Math.max(...kinds.map((k) => k.years[k.years.length - 1]));
-  // Census posts a year's numbers around June 1 of the next year
-  const due = Date.UTC(y + 2, 5, 1, 17), late = Date.now() > due + 21 * DAY;
+  // Census posts a year's numbers in June or July of the next year (2025's came July 1, 2026)
+  const due = Date.UTC(y + 2, 6, 1, 17), late = Date.now() > due + 21 * DAY;
   const err = s.errors ? Object.values(s.errors)[0] : null;
   return [{
     name: "Census: Characteristics of New Housing",
     latest: String(y),
     next: ct(due),
-    every: "yearly, about June 1",
+    every: "yearly, June or July",
     late, lateBy: late ? Math.round((Date.now() - due) / DAY) : 0, due: ct(due),
     why: err ? "the phone couldn't read Census's file: " + err : "Census hasn't posted the " + (y + 1) + " numbers on its Characteristics of New Housing page yet",
     checked: s.checked ? "last looked " + ct(s.checked, true) : "not looked yet: built-in numbers",
@@ -1090,7 +1090,7 @@ function renderAll() {
   renderSched(); renderPicker(); renderCharts();
   el("note").textContent = "Source: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes sold in the U.S. each year, " +
     "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), since 1999, and Census’s published median and average, since 1978. " +
-    "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers around June 1; the phone looks at its file at most once a week and reads it only when it changed.";
+    "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers once, in June or July; the phone looks at its file at most once a week and reads it only when it changed.";
   el("progress").textContent = D.progress || "";
   el("progress").style.color = /couldn|took|failed/i.test(D.progress || "") ? "#FF9F0A" : "";
 }
