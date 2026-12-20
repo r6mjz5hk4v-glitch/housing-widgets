@@ -339,6 +339,9 @@ const GRAY = "#98989F";
 const AMBER = "#FF9F0A";
 const MEDC = "#FFD60A";    // the median
 const COMPLC = "#8E8E93";  // homes completed (quarterly)
+// the size groups' colors, the same as the full screen: today's groups, and Census's older ones (lighter)
+const SZC = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B456C6"];
+const SZC_OLD = ["#8CC4EC", "#7DBE89", "#F0D88E", "#F0B48C", "#CC95D8"];
 const AVGC = "#64A8FF";    // the average
 // Census's size buckets, smallest first (same colors everywhere)
 const LABELS = ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000–3,999", "4,000+"];
@@ -450,6 +453,26 @@ function readStore() {
 }
 function writeStore(s) {
   try { FileManager.local().writeString(storePath(), JSON.stringify(s)); } catch (e) {}
+}
+// the years you last zoomed to in the app (and which size groups you picked): the widget shows the same
+const VIEW_FILE = "new-home-size-view.json";
+function viewPath() { const fm = FileManager.local(); return fm.joinPath(fm.documentsDirectory(), VIEW_FILE); }
+function readView() {
+  try {
+    const fm = FileManager.local(), p = viewPath();
+    if (fm.fileExists(p)) {
+      const v = JSON.parse(fm.readString(p)), w = v && v.view;
+      const ok = w && typeof w.a === "number" && typeof w.b === "number" && w.b - w.a >= 2;
+      return { view: ok ? { a: w.a, b: w.b } : null, k: v && v.k === 1 ? 1 : 0 };
+    }
+  } catch (e) {}
+  return { view: null, k: 0 };
+}
+function saveView(str) {
+  try {
+    const v = JSON.parse(str);
+    FileManager.local().writeString(viewPath(), JSON.stringify({ view: (v && v.view) || null, k: v && v.k === 1 ? 1 : 0, at: Date.now() }));
+  } catch (e) {}
 }
 const lastYear = (d) => (d && d.rows && d.rows.length ? d.rows[d.rows.length - 1][0] : 0);
 // what's saved, or the built-in copy when it's newer
@@ -581,7 +604,8 @@ function shape(s) {
   cur.label = cur.years.length ? cur.years[0] + "–" + cur.years[cur.years.length - 1] : "";
   old.label = old.years[0] + "–" + old.years[old.years.length - 1];
   const q = shapeQ(fredOf(s));
-  return { kinds, sizeSets: [cur, old].filter((k) => k.years.length), long, q, sched: schedule(s, kinds, q), errors: s.errors || null, checked: s.checked || 0, fredError: s.fredError || (!FRED_KEY ? "no FRED key on this phone: run the Setup script once to add it" : null) };
+  const pv = readView();
+  return { kinds, sizeSets: [cur, old].filter((k) => k.years.length), long, q, view: pv.view, k: pv.k, sched: schedule(s, kinds, q), errors: s.errors || null, checked: s.checked || 0, fredError: s.fredError || (!FRED_KEY ? "no FRED key on this phone: run the Setup script once to add it" : null) };
 }
 
 // ---------- Release schedule ----------
@@ -627,40 +651,48 @@ function scheduleYearly(s, kinds) {
 }
 
 // ---------- Widget face ----------
+// The hero: new homes sold by size, over the years you last zoomed to in the app
+function facePoints(M, ignoreView) {
+  const cur = M.sizeSets[0], old = M.sizeSets[1], v = ignoreView ? null : M.view;
+  const sets = M.k === 1 || !old ? [{ s: cur, from: -1e9, to: 1e9, C: SZC }] : [{ s: old, from: -1e9, to: 2007, C: SZC_OLD }, { s: cur, from: 2008, to: 1e9, C: SZC }];
+  const pts = [];
+  sets.forEach((g, gi) => g.s.years.forEach((y, i) => {
+    if (y >= g.from && y <= g.to && (!v || (y >= v.a - 0.01 && y <= v.b + 0.01))) pts.push({ y, b: g.s.b[i], g: gi, set: g });
+  }));
+  return pts.length < 2 && v ? facePoints(M, true) : pts;
+}
 function smallImage(M) {
   const W = 170, ctx = newCanvas(W, W);
   drawText(ctx, "New Home Size", new Rect(12, 10, 120, 17), Font.semiboldSystemFont(13), "#FFFFFF", "left");
-  const st = M.q.starts, cp = M.q.comps;
-  if (!st.v.length) { drawText(ctx, "No data yet", new Rect(12, 70, 146, 17), Font.mediumSystemFont(12), GRAY, "left"); return ctx.getImage(); }
-  const n = st.v.length, last = st.d[n - 1], late = M.sched.some((r) => r.late);
-  drawText(ctx, late ? "late" : "Q" + qL(last).slice(1, 2) + " ’" + last.slice(2, 4), new Rect(W - 62, 12, 50, 14), Font.semiboldSystemFont(10), late ? AMBER : GRAY, "right");
-  // the median new home started, and its change over a year
-  const m = st.v[n - 1];
-  drawText(ctx, "Median, homes started", new Rect(12, 31, 110, 12), Font.mediumSystemFont(9.5), GRAY, "left");
-  if (n > 4) {
-    const dd = m - st.v[n - 5];
-    drawText(ctx, (dd > 0 ? "+" : dd < 0 ? "−" : "") + Math.abs(dd).toLocaleString("en-US") + " y/y", new Rect(W - 62, 31, 50, 12), Font.semiboldSystemFont(9.5), GRAY, "right");
-  }
-  const big = m.toLocaleString("en-US");
-  drawText(ctx, big, new Rect(12, 41, 90, 30), Font.boldSystemFont(26), MEDC, "left");
-  drawText(ctx, "sq ft", new Rect(12 + 14.5 * big.length + 4, 52, 40, 16), Font.mediumSystemFont(11), GRAY, "left");
-  // the hero chart: started (since 1999) over completed (since 1987), quarterly
-  const t0 = Math.min(cp.t.length ? cp.t[0] : st.t[0], st.t[0]), t1 = st.t[n - 1];
-  const all = st.v.concat(cp.v), lo = Math.min(...all), hi = Math.max(...all);
-  const x0 = 12, x1 = 158, y0 = 78, y1 = 144;
-  const X = (t) => x0 + ((t - t0) / Math.max(0.25, t1 - t0)) * (x1 - x0), Y = (v) => y1 - ((v - lo) / Math.max(1, hi - lo)) * (y1 - y0);
-  function line(ts, vs, hex, w) {
-    const p = new Path();
-    ts.forEach((t, i) => { const pt = new Point(X(t), Y(vs[i])); if (i) p.addLine(pt); else p.move(pt); });
-    ctx.addPath(p); ctx.setStrokeColor(new Color(hex)); ctx.setLineWidth(w); ctx.strokePath();
-  }
-  if (cp.v.length) line(cp.t, cp.v, COMPLC, 1.2);
-  line(st.t, st.v, MEDC, 2);
-  ctx.setFillColor(new Color(MEDC)); ctx.fillEllipse(new Rect(X(t1) - 2.5, Y(m) - 2.5, 5, 5));
-  drawText(ctx, "’" + String(Math.floor(t0)).slice(2), new Rect(12, 148, 30, 11), Font.systemFont(8.5), GRAY, "left");
-  drawText(ctx, "’" + last.slice(2, 4), new Rect(128, 148, 30, 11), Font.systemFont(8.5), GRAY, "right");
-  drawText(ctx, "started", new Rect(46, 148, 36, 11), Font.semiboldSystemFont(8.5), MEDC, "right");
-  drawText(ctx, "completed", new Rect(86, 148, 48, 11), Font.semiboldSystemFont(8.5), COMPLC, "left");
+  if (!M.sizeSets.length || !M.sizeSets[0].years.length) { drawText(ctx, "No data yet", new Rect(12, 70, 146, 17), Font.mediumSystemFont(12), GRAY, "left"); return ctx.getImage(); }
+  const pts = facePoints(M), last = pts[pts.length - 1], late = M.sched.some((r) => r.late);
+  const t0 = pts[0].y, t1 = last.y;
+  drawText(ctx, late ? "late" : "’" + String(t0).slice(2) + "–’" + String(t1).slice(2), new Rect(W - 72, 12, 60, 14), Font.semiboldSystemFont(10), late ? AMBER : GRAY, "right");
+  // the hero number: the share of the smallest homes, in the newest year on screen
+  const six = last.b.length === 6, edge = six ? "1,800" : "2,000";
+  const small = (b) => (six ? b[0] + b[1] : b[0] + b[1] + b[2]);
+  let base = pts.find((p) => p.g === last.g && p.y === t1 - 10) || pts.find((p) => p.g === last.g);
+  drawText(ctx, t1 + ": sold under " + edge + " sq ft", new Rect(12, 31, 146, 12), Font.mediumSystemFont(9.5), GRAY, "left");
+  const big = Math.round(small(last.b)) + "%";
+  drawText(ctx, big, new Rect(12, 41, 70, 30), Font.boldSystemFont(26), "#FFFFFF", "left");
+  if (base && base.y !== t1) drawText(ctx, "from " + Math.round(small(base.b)) + "% in ’" + String(base.y).slice(2), new Rect(78, 53, 80, 14), Font.mediumSystemFont(10), GRAY, "right");
+  // the chart: each size group's share, stacked; Census's older groups (lighter) through 2007
+  const x0 = 12, x1 = 158, y0 = 76, y1 = 144;
+  const X = (t) => x0 + ((t - t0) / Math.max(1, t1 - t0)) * (x1 - x0), Y = (v) => y1 - (Math.min(100, v) / 100) * (y1 - y0);
+  const groups = [...new Set(pts.map((p) => p.g))], seam = groups.length > 1 ? 2007.5 : null;
+  groups.forEach((gi) => {
+    const gp = pts.filter((p) => p.g === gi), xs = gp.map((p) => p.y), C = gp[0].set.C, nb = gp[0].b.length;
+    if (seam != null) { if (gp[0].set.to < seam) xs[xs.length - 1] = seam; else xs[0] = seam; }
+    for (let k = nb - 1; k >= 0; k--) {
+      const p = new Path(), up = (b) => b.slice(0, k + 1).reduce((a, v) => a + v, 0), lo = (b) => b.slice(0, k).reduce((a, v) => a + v, 0);
+      gp.forEach((q, i) => { const pt = new Point(X(xs[i]), Y(up(q.b))); if (i) p.addLine(pt); else p.move(pt); });
+      for (let i = gp.length - 1; i >= 0; i--) p.addLine(new Point(X(xs[i]), Y(lo(gp[i].b))));
+      p.closeSubpath();
+      ctx.addPath(p); ctx.setFillColor(new Color(C[k])); ctx.fillPath();
+    }
+  });
+  drawText(ctx, String(t0), new Rect(12, 148, 40, 11), Font.systemFont(8.5), GRAY, "left");
+  drawText(ctx, String(t1), new Rect(118, 148, 40, 11), Font.systemFont(8.5), GRAY, "right");
   return ctx.getImage();
 }
 function finishWidget(img) {
@@ -668,7 +700,7 @@ function finishWidget(img) {
   w.backgroundImage = updRing(img);
   w.addSpacer();
   w.url = URLScheme.forRunningScript();
-  w.refreshAfterDate = new Date(Date.now() + 12 * 3600 * 1000);
+  w.refreshAfterDate = new Date(Date.now() + 3600 * 1000);   // so a new zoom in the app shows up soon
   return w;
 }
 function errorWidget(msg) {
@@ -1149,12 +1181,6 @@ const PAGE_HTML = `<!DOCTYPE html>
 <div id="blocks" style="display:none">
   <div><div class="schedHead"><span>Release schedule</span><span>latest · next update (Central)</span></div><div class="sched" id="sched"></div></div>
   <div>
-    <div class="h2">Median size, homes started and completed (quarterly)</div>
-    <div class="ro" id="ro0"></div>
-    <div class="wrap"><svg class="chart" id="c0"></svg><div class="touch" id="t0"></div></div>
-    <div class="legend" id="lg0"></div>
-  </div>
-  <div>
     <div class="h2">New homes sold, by size</div>
     <div class="regions" id="pick"></div>
     <div class="ro" id="ro1"></div>
@@ -1163,15 +1189,10 @@ const PAGE_HTML = `<!DOCTYPE html>
     <div id="bk1" style="margin-top:8px"></div>
   </div>
   <div>
-    <div class="h2">Share 2,400 sq ft or more, homes sold</div>
-    <div class="ro" id="ro4"></div>
-    <div class="wrap"><svg class="chart short" id="c4"></svg><div class="touch" id="t4"></div></div>
-  </div>
-  <div>
-    <div class="h2">Median and average size, homes sold</div>
-    <div class="ro" id="ro2"></div>
-    <div class="wrap"><svg class="chart short" id="c2"></svg><div class="touch" id="t2"></div></div>
-    <div class="legend" id="lg2"></div>
+    <div class="h2">Median size, homes started and completed (quarterly)</div>
+    <div class="ro" id="ro0"></div>
+    <div class="wrap"><svg class="chart" id="c0"></svg><div class="touch" id="t0"></div></div>
+    <div class="legend" id="lg0"></div>
   </div>
   <div>
     <div class="h2">Small vs large</div>
@@ -1179,7 +1200,7 @@ const PAGE_HTML = `<!DOCTYPE html>
     <div class="wrap"><svg class="chart short" id="c3"></svg><div class="touch" id="t3"></div></div>
     <div class="legend" id="lg3"></div>
   </div>
-  <div class="hint">Hold and slide to read a year · pinch to zoom (every chart follows) · double-tap to see all years</div>
+  <div class="hint">Hold and slide to read a year · pinch to zoom (every chart follows, and the widget shows the same years) · double-tap to see all years</div>
 </div>
 <div class="note" id="note"></div>
 <script>
@@ -1333,39 +1354,6 @@ function drawSizes() {
   el("bk1").innerHTML = h;
   el("lg1").innerHTML = segs.length > 1 ? '<div class="lgnote">Lighter colors: Census’s older size groups, through 2007. Hold on a year to see its groups below.</div>' : "";
 }
-// 4. One line through every year: the share at 2,400 sq ft or more (both sets of groups break there)
-function drawLong() {
-  var L = D.long, svg = el("c4");
-  if (!L || !L.years.length) { svg.innerHTML = ""; return; }
-  var W = win(L.years[0], L.years[L.years.length - 1]);
-  var R = range(visVals(W, L.years, L.v), 5), F = frame(svg, W[0], W[1], R.lo, R.hi, R.st, function (v) { return v + "%"; });
-  var i = pick("c4", L.years);
-  svg.innerHTML = F.head + F.co + path(F, L.years, L.v, COLORS[5], 2.2) + F.cc + cursorAt(F, state.cur.c4 != null ? L.years[i] : null) + sideLabels(F, [{ y: F.Y(L.v[i]), v: p0(L.v[i]), c: COLORS[5] }]);
-  el("ro4").innerHTML = L.years[i] + ": " + pct(L.v[i]) + " <span>· every year since " + L.years[0] + "</span>";
-}
-// 2. Census's median and average, every year Census has
-function drawMedians() {
-  var svg = el("c2"), lines = [], vals = [], x0 = 1e9, x1 = -1e9, s0 = K();
-  if (s0 && s0.med.length) {
-    lines.push({ name: "Median", xs: s0.medYears, ys: s0.med, c: MEDC });
-    if (s0.avg.filter(function (v) { return v != null; }).length) lines.push({ name: "Average", xs: s0.medYears, ys: s0.avg, c: AVGC });
-  }
-  if (!lines.length) { svg.innerHTML = ""; el("ro2").textContent = "Census's medians didn't come through"; return; }
-  lines.forEach(function (l) { x0 = Math.min(x0, l.xs[0]); x1 = Math.max(x1, l.xs[l.xs.length - 1]); });
-  var W = win(x0, x1);
-  lines.forEach(function (l) { vals = vals.concat(visVals(W, l.xs, l.ys)); });
-  var R = range(vals, (Math.max.apply(null, vals) - Math.min.apply(null, vals)) > 600 ? 200 : null), F = frame(svg, W[0], W[1], R.lo, R.hi, R.st, sq), out = F.head + F.co, items = [], t = state.cur.c2, parts = [];
-  lines.forEach(function (l) { out += path(F, l.xs, l.ys, l.c, 2.2); });
-  out += F.cc;
-  lines.forEach(function (l) {
-    var i = pick("c2", l.xs);
-    items.push({ y: F.Y(l.ys[i]), v: sq(l.ys[i]), c: l.c });
-    parts.push(l.name.toLowerCase() + " " + sq(l.ys[i]) + " (" + l.xs[i] + ")");
-  });
-  svg.innerHTML = out + cursorAt(F, t) + sideLabels(F, items);
-  el("ro2").innerHTML = "Sq ft <span>· " + esc(parts.join(" · ")) + "</span>";
-  el("lg2").innerHTML = lines.map(function (l) { return '<span><i style="background:' + l.c + '"></i>' + esc(l.name) + '</span>'; }).join("");
-}
 // 3. The smallest and largest homes: share under 1,800 and at 3,000 or more
 function drawSmallLarge() {
   var s = K(), svg = el("c3");
@@ -1389,7 +1377,7 @@ function renderPicker() {
   opts.push({ k: old ? 1 : 0, t: cur.label + " (today’s groups)" });
   el("pick").innerHTML = opts.map(function (o) { return '<button data-k="' + o.k + '"' + (o.k === state.k ? ' class="on"' : '') + '>' + esc(o.t) + '</button>'; }).join("");
 }
-function renderCharts() { drawQuarterly(); drawSizes(); drawLong(); drawMedians(); drawSmallLarge(); }
+function renderCharts() { drawSizes(); drawQuarterly(); drawSmallLarge(); }
 function renderAll() {
   var ends = [], starts = [];
   D.sizeSets.forEach(function (x) { if (x.years.length) { starts.push(x.years[0]); ends.push(x.years[x.years.length - 1]); } });
@@ -1400,8 +1388,8 @@ function renderAll() {
   el("note").textContent = "Quarterly medians: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, through FRED (HOUSTSFLAM1FQ for homes started, since 1999; COMPSFLAM1FQ for homes completed, since 1987): median square feet of new single-family homes, seasonally adjusted." +
     (D.fredError ? " Last FRED request: " + D.fredError + "." : "") + " " +
     "Homes sold: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes sold in the U.S. each year, " +
-    "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), since 1999, and Census’s published median and average, since 1978. " +
-    "1973–2007 by size: Census’s older size groups (under 1,200; 1,200–1,599; 1,600–1,999; 2,000–2,399; 2,400 or more), typed in from its annual Characteristics of New Housing reports; Census changed the groups with the 2008 data, so the two sets overlap in 1999–2007 and only the 2,400 sq ft edge lines up across both. Medians for 1973–1977 come from the same reports. " +
+    "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), since 1999. " +
+    "1973–2007 by size: Census’s older size groups (under 1,200; 1,200–1,599; 1,600–1,999; 2,000–2,399; 2,400 or more), typed in from its annual Characteristics of New Housing reports; Census changed the groups with the 2008 data, so the two sets overlap in 1999–2007 and only the 2,400 sq ft edge lines up across both. " +
     "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers once, in June or July; the phone looks at its file monthly (weekly from mid-June until the new year’s numbers are in) and reads it only when it changed.";
   el("progress").textContent = D.progress || "";
   el("progress").style.color = /couldn|took|failed/i.test(D.progress || "") ? "#FF9F0A" : "";
@@ -1410,7 +1398,7 @@ function renderAll() {
 // One finger holds and slides to read a year; a vertical swipe still scrolls. Two fingers pinch
 // to zoom and slide to pan, on every chart at once; a double-tap goes back to all years.
 var held = null, ptrs = {}, pinch = null, lastTap = 0, raf = 0;
-function drawOne(id) { if (id === "c0") drawQuarterly(); else if (id === "c1") drawSizes(); else if (id === "c2") drawMedians(); else if (id === "c4") drawLong(); else drawSmallLarge(); }
+function drawOne(id) { if (id === "c0") drawQuarterly(); else if (id === "c1") drawSizes(); else drawSmallLarge(); }
 function fracAt(id, clientX) { var svg = el(id), F = svg.__geo, r = svg.getBoundingClientRect(); return F ? (clientX - r.left - F.L) / (F.R - F.L) : 0; }
 function readAt(id, e) {
   var F = el(id).__geo;
@@ -1437,7 +1425,7 @@ function movePinch() {
   state.view = span >= FULL.b - FULL.a - 0.01 ? null : { a: a, b: a + span };
   if (!raf) raf = requestAnimationFrame(function () { raf = 0; renderCharts(); });
 }
-["0", "1", "2", "3", "4"].forEach(function (k) {
+["0", "1", "3"].forEach(function (k) {
   var layer = el("t" + k), id = "c" + k;
   layer.addEventListener("pointerdown", function (e) {
     ptrs[e.pointerId] = { x: e.clientX };
@@ -1486,15 +1474,15 @@ function safeRender() {
 window.onerror = function (msg) { if (!rendered) showError(String(msg)); };
 window.update = function (n) {
   D = n; window.__wantData = false;
+  // open on the years and groups you last looked at; later pushes (fresh numbers) keep your zoom
+  if (!window.__opened) { window.__opened = true; state.view = D.view || null; state.k = D.k || 0; state.cur = {}; }
   if (state.k >= D.sizeSets.length) state.k = 0;
-  state.view = null;
-  state.cur = {};
   safeRender();
 };
 window.shareInfo = function () { var s = K(); return { title: "New Home Size", name: s ? s.name : "", asOf: s ? String(s.years[s.years.length - 1]) : "" }; };
 
-// Share as PDF: three 16:9 slides. 1) the quarterly medians, started and completed; 2) new homes
-// sold by size; 3) the median and average sold, and the small and large shares, side by side.
+// Share as PDF: two 16:9 slides. 1) new homes sold by size, a slide of its own; 2) the quarterly
+// medians, started and completed, and the small and large shares, side by side.
 // Each headline states the point.
 // Share as PDF prints the years on screen: when zoomed, every series is cut to that window
 function cutIdx(xs) { var o = []; for (var i = 0; i < xs.length; i++) if (xs[i] >= state.view.a - 0.01 && xs[i] <= state.view.b + 0.01) o.push(i); return o; }
@@ -1613,121 +1601,94 @@ function printAll(jsPDF, fonts) {
     doc.text("Size", W - 162, by + 34);
   }
 
-  // ---- 0. The quarterly medians ----
-  var qs = D.q.starts, qc = D.q.comps, qn = qs.v.length, top;
-  pages = (qn ? 1 : 0) + (K() && K().years.length ? 2 : 0) + (D.long && D.long.years.length ? 1 : 0);
-  if (qn) {
-    var pg1 = nextSlide();
-    var pkq = 0;
-    for (var a1 = 1; a1 < qn; a1++) if (qs.v[a1] > qs.v[pkq]) pkq = a1;
-    top = headline("The Median New Home Started in " + qLab(qs.d[qn - 1]) + " Was " + sq(qs.v[qn - 1]) + " Sq Ft" +
-      (peakWord(pkq === qn - 1) || ", " + sq(qs.v[pkq] - qs.v[qn - 1]) + " Below the " + qLab(qs.d[pkq]) + " Peak"));
-    var qv = qs.v.concat(qc.v), qx0 = Math.floor(Math.min(qs.t[0], qc.t.length ? qc.t[0] : qs.t[0])), qx1 = Math.ceil(qs.t[qn - 1]);
-    var RQ = range(qv, 100);
-    titles(top, "Median Size of New Single-Family Homes Started and Completed", "Quarterly, sq ft, seasonally adjusted · " + qLab(qc.d.length ? qc.d[0] : qs.d[0]) + " to " + qLab(qs.d[qn - 1]), W / 2);
-    var FQ = frameP(top, 70, W - 120, qx0, qx1, RQ.lo, RQ.hi, RQ.st, sq);
-    if (qc.v.length) lineP(FQ, qc.t, qc.v, [150, 150, 156], 1.4);
-    lineP(FQ, qs.t, qs.v, CC, 2.4);
-    var eq = [{ y: FQ.Y(qs.v[qn - 1]), t: sq(qs.v[qn - 1]), r: "started", c: CC }];
-    if (qc.v.length) eq.push({ y: FQ.Y(qc.v[qc.v.length - 1]), t: sq(qc.v[qc.v.length - 1]), r: "completed", c: [120, 120, 126] });
-    endLabels(FQ, eq, 6);
-    legendP(FQ, [{ t: "Homes started (since 1999)", c: CC }, { t: "Homes completed (since 1987)", c: [150, 150, 156] }], W / 2 - 25);
-    banner(pg1, qLab(qs.d[qn - 1]), "Source: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, via FRED (HOUSTSFLAM1FQ, COMPSFLAM1FQ): median square feet of floor area, new single-family homes started and completed, seasonally adjusted.");
+  function chg(now, was, wy) {
+    var a = Math.round(now), b = Math.round(was);
+    return a === b ? ", the Same as in " + wy : ", " + (a > b ? "Up" : "Down") + " from " + p0(was) + " in " + wy;
   }
+  var PCO = [[140, 190, 230], [125, 185, 135], [232, 205, 120], [235, 170, 125], [195, 145, 210]];
+  var cur = D.sizeSets[0], o = state.k === 1 || D.sizeSets.length < 2 ? null : D.sizeSets[1], s = K();
+  var n = s && s.years ? s.years.length : 0, qs = D.q.starts, qc = D.q.comps, qn = qs.v.length, top;
+  var segs = [];
+  if (o && o.years.length) { var oi = []; o.years.forEach(function (y, i) { if (y <= 2007) oi.push(i); }); if (oi.length) segs.push({ S: o, idx: oi, C: PCO }); }
+  if (cur && cur.years.length) { var ci = []; cur.years.forEach(function (y, i) { if (!segs.length || y >= 2008) ci.push(i); }); if (ci.length) segs.push({ S: cur, idx: ci, C: PC }); }
+  pages = (segs.length ? 1 : 0) + (qn || n ? 1 : 0);
 
-  // ---- 1. New homes by size ----
-  var s = K(), n = s.years.length, lb = s.b[n - 1], y0 = s.years[0], y1 = s.years[n - 1], k10 = s.years.indexOf(y1 - 10);
-  var PC5 = [PC[0], PC[1], PC[2], PC[3], PC[5]];
-  if (n) {
-  var pg2 = nextSlide();
-  var now = s.small[n - 1], was = k10 >= 0 ? s.small[k10] : null, verb = s.name === "Sold" ? "Sold" : "Completed";
-  top = headline(p0(now) + " of New Homes " + verb + " in " + y1 + " Were Under 1,800 Sq Ft" + (was != null ? ", " + (Math.round(now) > Math.round(was) ? "Up" : Math.round(now) < Math.round(was) ? "Down" : "the Same as") + " from " + p0(was) + " in " + (y1 - 10) : ""));
-  titles(top, "New Single-Family Homes " + verb + ", by Size", "Yearly, share of homes by square feet · " + y0 + " to " + y1, W / 2);
-  var F = frameP(top, 70, W - 156, y0, y1, 0, 100, 10, function (v) { return v + "%"; }, H - 70);
-  for (var k = 5; k >= 0; k--) {
-    var pts = [];
-    for (var i = 0; i < n; i++) pts.push([F.X(s.years[i]), F.Y(Math.min(100, sum(s.b[i], 0, k + 1)))]);
-    for (var j = n - 1; j >= 0; j--) pts.push([F.X(s.years[j]), F.Y(sum(s.b[j], 0, k))]);
-    poly(pts, PC[k]);
-  }
-  var ends = [];
-  for (var k2 = 0; k2 < 6; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: s.labels[k2], c: PC[k2] });
-  endLabels(F, ends, 8);
-  banner(pg2, String(y1));
-
-  // ---- 2. Medians, and small vs large ----
-  var pg3 = nextSlide();
-  var c = D.kinds[0], cm = c.med[c.med.length - 1], cy = c.medYears[c.medYears.length - 1], pk = 0;
-  for (var q = 1; q < c.med.length; q++) if (c.med[q] > c.med[pk]) pk = q;
-  var h2 = c.med.length ? "The Median New Home Sold in " + cy + " Was " + sq(cm) + " Sq Ft" + (peakWord(pk === c.med.length - 1) || ", " + sq(c.med[pk] - cm) + " Below the " + c.medYears[pk] + " Peak") : "New Homes by Size";
-  top = headline(h2);
-  var halves = [{ L: 62, R: W / 2 - 62 }, { L: W / 2 + 46, R: W - 62 }];
-  var ML = [];
-  if (c.med.length) {
-    ML.push({ t: "Median", xs: c.medYears, ys: c.med, c: CC });
-    if (c.avg.filter(function (v) { return v != null; }).length) ML.push({ t: "Average", xs: c.medYears, ys: c.avg, c: CS });
-  }
-  if (ML.length) {
-    var mv = [], mx0 = 1e9, mx1 = -1e9;
-    ML.forEach(function (l) { mv = mv.concat(l.ys); mx0 = Math.min(mx0, l.xs[0]); mx1 = Math.max(mx1, l.xs[l.xs.length - 1]); });
-    var RM = range(mv, 200), cxL = (halves[0].L + halves[0].R) / 2;
-    titles(top, "Median and Average Size of New Homes Sold", "Yearly, sq ft, as published by Census · " + mx0 + " to " + mx1, cxL);
-    var FL = frameP(top, halves[0].L, halves[0].R, mx0, mx1, RM.lo, RM.hi, RM.st, sq);
-    var el1 = [];
-    ML.forEach(function (l) { lineP(FL, l.xs, l.ys, l.c, 2.2); el1.push({ y: FL.Y(l.ys[l.ys.length - 1]), t: sq(l.ys[l.ys.length - 1]), c: l.c }); });
-    endLabels(FL, el1, 6);
-    legendP(FL, ML, cxL);
-  }
-  var cxR = (halves[1].L + halves[1].R) / 2, RS = range(s.small.concat(s.large), 5);
-  titles(top, "Small vs Large New Homes " + verb, "Yearly, share of homes · " + y0 + " to " + y1, cxR);
-  var FR = frameP(top, halves[1].L, halves[1].R, y0, y1, RS.lo, RS.hi, RS.st, function (v) { return v + "%"; });
-  lineP(FR, s.years, s.small, PC[0], 2.2); lineP(FR, s.years, s.large, PC[5], 2.2);
-  endLabels(FR, [{ y: FR.Y(s.small[n - 1]), t: p0(s.small[n - 1]), c: PC[0] }, { y: FR.Y(s.large[n - 1]), t: p0(s.large[n - 1]), c: PC[5] }], 6);
-  legendP(FR, [{ t: "Under 1,800 sq ft", c: PC[0] }, { t: "3,000 sq ft or more", c: PC[5] }], cxR);
-  banner(pg3, String(Math.max(y1, cy || 0)));
-  }
-
-  // ---- 3. Back to 1973: the older size groups, and the 2,400+ line through every year ----
-  var o = D.sizeSets.length > 1 ? D.sizeSets[1] : null, L = D.long;
-  if (L && L.years.length) {
-    var pg4 = nextSlide();
-    if (o && !o.years.length) o = null;
-    var ln0 = L.years.length;
-    top = headline(p0(L.v[ln0 - 1]) + " of New Homes Sold in " + L.years[ln0 - 1] + " Were 2,400 Sq Ft or More, " + (L.v[ln0 - 1] >= L.v[0] ? "Up" : "Down") + " from " + p0(L.v[0]) + " in " + L.years[0]);
-    var hv2 = [{ L: 62, R: W / 2 - 92 }, { L: W / 2 + 40, R: W - 62 }], cxo = (hv2[0].L + hv2[0].R) / 2, cf = L.years[0], cl = L.years[L.years.length - 1];
-    titles(top, "New Homes Sold by Size, " + cf + " to " + cl, cf <= 2007 && cl >= 2008 ? "Census's older groups through 2007 (lighter), today's from 2008" : cl <= 2007 ? "Census's older size groups" : "Census's size groups", cxo);
-    var FO = frameP(top, hv2[0].L, hv2[0].R, cf, cl, 0, 100, 20, function (v) { return v + "%"; });
-    var PCO = [[140, 190, 230], [125, 185, 135], [232, 205, 120], [235, 170, 125], [195, 145, 210]];
-    [[o, PCO, -1e9, 2007], [s, PC, 2008, 1e9]].forEach(function (g) {
-      var S = g[0], idx = [];
-      if (!S || !S.years || !S.years.length) return;
-      S.years.forEach(function (y, i) { if (y >= g[2] && y <= g[3]) idx.push(i); });
-      if (!idx.length) return;
-      var xs = idx.map(function (i) { return S.years[i]; });
-      if (cf <= 2007 && cl >= 2008) { if (g[3] < 2007.5) xs[xs.length - 1] = 2007.5; else xs[0] = 2007.5; }
-      for (var k5 = S.labels.length - 1; k5 >= 0; k5--) {
-        var p5 = [];
-        for (var i5 = 0; i5 < idx.length; i5++) p5.push([FO.X(xs[i5]), FO.Y(Math.min(100, sum(S.b[idx[i5]], 0, k5 + 1)))]);
-        for (var j5 = idx.length - 1; j5 >= 0; j5--) p5.push([FO.X(xs[j5]), FO.Y(sum(S.b[idx[j5]], 0, k5))]);
-        poly(p5, g[1][k5]);
+  // ---- 1. The hero, a slide of its own: new homes sold by size ----
+  if (segs.length) {
+    var pg1 = nextSlide(), seam = segs.length > 1 ? 2007.5 : null;
+    var gF = segs[0], gL = segs[segs.length - 1], fi = gF.idx[0], li = gL.idx[gL.idx.length - 1];
+    var fy = gF.S.years[fi], ly = gL.S.years[li], lb = gL.S.b[li], hl;
+    if (gF.S === gL.S) {
+      // one set of groups: the smallest homes, now and ten years before (or the first year on screen)
+      var six = lb.length === 6, edge = six ? "1,800" : "2,000";
+      var smallOf = function (b) { return six ? b[0] + b[1] : b[0] + b[1] + b[2]; };
+      var bi = gL.S.years.indexOf(ly - 10);
+      if (bi < 0 || gL.idx.indexOf(bi) < 0) bi = fi;
+      hl = p0(smallOf(lb)) + " of New Homes Sold in " + ly + " Were Under " + edge + " Sq Ft" + (bi !== li ? chg(smallOf(lb), smallOf(gL.S.b[bi]), gL.S.years[bi]) : "");
+    } else {
+      // across Census's change of groups only the 2,400 sq ft edge lines up
+      var bigOf = function (b) { return b.length === 6 ? b[3] + b[4] + b[5] : b[4]; };
+      hl = p0(bigOf(lb)) + " of New Homes Sold in " + ly + " Were 2,400 Sq Ft or More" + chg(bigOf(lb), bigOf(gF.S.b[fi]), fy);
+    }
+    top = headline(hl);
+    titles(top, "New Single-Family Homes Sold, by Size", "Yearly, share of homes by square feet · " + fy + " to " + ly + (seam ? " · Census's older groups (lighter) through 2007, today's from 2008" : gF.S.labels.length === 5 ? " · Census's older size groups" : ""), W / 2);
+    var F = frameP(top, 70, W - 156, fy, ly, 0, 100, 10, function (v) { return v + "%"; }, seam ? H - 86 : H - 70);
+    segs.forEach(function (g) {
+      var xs = g.idx.map(function (i) { return g.S.years[i]; });
+      if (seam) { if (g === gF) xs[xs.length - 1] = seam; else xs[0] = seam; }
+      for (var k = g.S.labels.length - 1; k >= 0; k--) {
+        var pts = [];
+        for (var i = 0; i < g.idx.length; i++) pts.push([F.X(xs[i]), F.Y(Math.min(100, sum(g.S.b[g.idx[i]], 0, k + 1)))]);
+        for (var j = g.idx.length - 1; j >= 0; j--) pts.push([F.X(xs[j]), F.Y(sum(g.S.b[g.idx[j]], 0, k))]);
+        poly(pts, g.C[k]);
       }
     });
-    if (cf <= 2007 && cl >= 2008) {
+    if (seam) {
       doc.setDrawColor(255, 255, 255); doc.setLineWidth(1.2); if (doc.setLineDashPattern) doc.setLineDashPattern([3, 2], 0);
-      doc.line(FO.X(2007.5), FO.T, FO.X(2007.5), FO.B); if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+      doc.line(F.X(seam), F.T, F.X(seam), F.B); if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+      font(false, 8, GRY);
+      doc.text("Through 2007, Census's older groups: under 1,200 · 1,200-1,599 · 1,600-1,999 · 2,000-2,399 · 2,400+", (F.L + F.R) / 2, F.B + 28, { align: "center" });
     }
-    var endSet = cl >= 2008 && s && s.years.length ? s : o, endC = endSet === s ? PC : PCO, lo5 = endSet.b[endSet.b.length - 1], e5 = [];
-    for (var m5 = 0; m5 < lo5.length; m5++) e5.push({ y: FO.Y(sum(lo5, 0, m5) + lo5[m5] / 2), t: p0(lo5[m5]), c: endC[m5] });
-    endLabels(FO, e5, 6);
-    font(false, 7.5, GRY);
-    if (cf <= 2007) doc.text("Through 2007: under 1,200 · 1,200-1,599 · 1,600-1,999 · 2,000-2,399 · 2,400+", cxo, FO.B + 26, { align: "center" });
-    if (cl >= 2008) doc.text("From 2008: under 1,400 · 1,400-1,799 · 1,800-2,399 · 2,400-2,999 · 3,000-3,999 · 4,000+", cxo, FO.B + (cf <= 2007 ? 36 : 26), { align: "center" });
-    var cxl = (hv2[1].L + hv2[1].R) / 2, RL = range(L.v, 5), ln = L.years.length;
-    titles(top, "Share of New Homes Sold at 2,400 Sq Ft or More", "Yearly, every year since " + L.years[0], cxl);
-    var FL2 = frameP(top, hv2[1].L, hv2[1].R, L.years[0], L.years[ln - 1], RL.lo, RL.hi, RL.st, function (v) { return v + "%"; });
-    lineP(FL2, L.years, L.v, PC[5], 2.2);
-    endLabels(FL2, [{ y: FL2.Y(L.v[ln - 1]), t: p0(L.v[ln - 1]), c: PC[5] }], 6);
-    banner(pg4, String(L.years[ln - 1]), "Source: U.S. Census Bureau, Characteristics of New Housing: new single-family homes sold by square feet. Through 2007 in Census's older size groups, from its annual reports (Census changed the groups in 2008); today's groups from 2008. The 2,400+ line uses the older groups through 1998 and today's after.");
+    var ends = [];
+    for (var k2 = 0; k2 < lb.length; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: gL.S.labels[k2], c: gL.C[k2] });
+    endLabels(F, ends, 8);
+    banner(pg1, String(ly), seam || gF.S.labels.length === 5 ? "Source: U.S. Census Bureau, Characteristics of New Housing: new single-family homes sold by square feet. Through 2007 in Census's older size groups, from its annual reports (Census changed the groups with the 2008 data); today's groups from 2008." : null);
+  }
+
+  // ---- 2. Two half-slide charts: the quarterly medians, and small vs large ----
+  if (qn || n) {
+    var pg2 = nextSlide(), y1 = n ? s.years[n - 1] : 0, parts = [];
+    if (qn) {
+      var pkq = 0;
+      for (var a1 = 1; a1 < qn; a1++) if (qs.v[a1] > qs.v[pkq]) pkq = a1;
+      parts.push("The Median New Home Started in " + qLab(qs.d[qn - 1]) + " Was " + sq(qs.v[qn - 1]) + " Sq Ft" + (n ? "" : peakWord(pkq === qn - 1) || ", " + sq(qs.v[pkq] - qs.v[qn - 1]) + " Below the " + qLab(qs.d[pkq]) + " Peak"));
+    }
+    if (n) parts.push(p0(s.small[n - 1]) + " of " + y1 + " Sales Were Under 1,800 Sq Ft and " + p0(s.large[n - 1]) + " Were 3,000 or More");
+    top = headline(parts.join("; "));
+    var halves = qn && n ? [{ L: 62, R: W / 2 - 62 }, { L: W / 2 + 46, R: W - 62 }] : [{ L: W / 4 + 10, R: W * 3 / 4 - 50 }];
+    var hq = halves[0], hs = halves[halves.length - 1];
+    if (qn) {
+      var qv = qs.v.concat(qc.v), qx0 = Math.min(qs.t[0], qc.t.length ? qc.t[0] : qs.t[0]), qx1 = qs.t[qn - 1], RQ = range(qv, 100), cq = (hq.L + hq.R) / 2;
+      titles(top, "Median Size of New Homes Started and Completed", "Quarterly, sq ft, seasonally adjusted · " + qLab(qc.d.length ? qc.d[0] : qs.d[0]) + " to " + qLab(qs.d[qn - 1]), cq);
+      var FQ = frameP(top, hq.L, hq.R, qx0, qx1, RQ.lo, RQ.hi, RQ.st, sq);
+      if (qc.v.length) lineP(FQ, qc.t, qc.v, [150, 150, 156], 1.4);
+      lineP(FQ, qs.t, qs.v, CC, 2.2);
+      var eq = [{ y: FQ.Y(qs.v[qn - 1]), t: sq(qs.v[qn - 1]), c: CC }];
+      if (qc.v.length) eq.push({ y: FQ.Y(qc.v[qc.v.length - 1]), t: sq(qc.v[qc.v.length - 1]), c: [120, 120, 126] });
+      endLabels(FQ, eq, 6);
+      legendP(FQ, [{ t: "Started (since 1999)", c: CC }, { t: "Completed (since 1987)", c: [150, 150, 156] }], cq);
+    }
+    if (n) {
+      var cs = (hs.L + hs.R) / 2, RS = range(s.small.concat(s.large), 5);
+      titles(top, "Small vs Large New Homes Sold", "Yearly, share of homes · " + s.years[0] + " to " + y1, cs);
+      var FR = frameP(top, hs.L, hs.R, s.years[0], y1, RS.lo, RS.hi, RS.st, function (v) { return v + "%"; });
+      lineP(FR, s.years, s.small, PC[0], 2.2); lineP(FR, s.years, s.large, PC[5], 2.2);
+      endLabels(FR, [{ y: FR.Y(s.small[n - 1]), t: p0(s.small[n - 1]), c: PC[0] }, { y: FR.Y(s.large[n - 1]), t: p0(s.large[n - 1]), c: PC[5] }], 6);
+      legendP(FR, [{ t: "Under 1,800 sq ft", c: PC[0] }, { t: "3,000 sq ft or more", c: PC[5] }], cs);
+    }
+    banner(pg2, qn && n ? qLab(qs.d[qn - 1]) + " started · " + y1 + " sold" : qn ? qLab(qs.d[qn - 1]) : String(y1),
+      (qn ? "Sources: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, via FRED (HOUSTSFLAM1FQ, COMPSFLAM1FQ), median sq ft of new single-family homes, seasonally adjusted" : "Source:") +
+      (n ? (qn ? "; " : " ") + "U.S. Census Bureau, Characteristics of New Housing: new single-family homes sold by square feet." : "."));
   }
   return doc;
 }
@@ -1756,12 +1717,15 @@ async function openFullScreen(s, check) {
       await sleep(400);
       if ((await ask("window.__rendered === true")) === true) break;
     }
-    let checked = false;
+    let checked = false, lastView = null;
     const t0 = Date.now();
     while (isOpen()) {
       await sleep(700);
       if (!isOpen()) break;
       if ((await ask("window.__wantData === true")) === true) await push();
+      // remember the zoom and the groups picked, for the widget and the next visit
+      const v = await ask("window.__rendered === true ? JSON.stringify({ view: state.view, k: state.k }) : null");
+      if (typeof v === "string" && v !== lastView) { if (lastView !== null) saveView(v); lastView = v; }
       if (!checked && Date.now() - t0 > 1200) {
         checked = true;
         const fresh = check ? await refreshWithin(60, false) : await refreshFred(current());

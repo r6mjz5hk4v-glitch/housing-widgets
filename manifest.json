@@ -273,8 +273,12 @@
     "fred"
    ],
    "sig": "// Home Size for Scriptable",
-   "hash": "1926c201",
+   "hash": "12f3f3f3",
    "notes": [
+    {
+     "d": "2026-12-20",
+     "t": "The widget now shows new homes sold by size, over the years you last zoomed to in the app. The share 2,400+ and median/average charts are gone, and Share as PDF gives the size chart its own slide, with the quarterly and small-vs-large charts sharing the second."
+    },
     {
      "d": "2026-12-20",
      "t": "Share as PDF now prints the years you've zoomed to, with headlines worked out for those years. The size chart's legend is now one short line; hold on a year to see its size groups listed below the chart."
@@ -282,10 +286,6 @@
     {
      "d": "2026-12-20",
      "t": "Share as PDF now prints the years you've zoomed to. The size chart's two-row legend is gone: one line says lighter colors are Census's older groups, and the list under the chart names the groups for the year you're reading."
-    },
-    {
-     "d": "2026-12-20",
-     "t": "Pinch to zoom on any chart (they all follow), slide two fingers to pan, double-tap to see all years. The size chart now runs 1973 to today in one picture: Census's older groups through 2007 in lighter colors, today's groups from 2008, with a dashed line where they switch."
     }
    ]
   },
