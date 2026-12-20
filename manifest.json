@@ -271,11 +271,11 @@
    "about": "New homes sold by square feet over time, plus Census's median and average size",
    "needs": [],
    "sig": "// Home Size for Scriptable",
-   "hash": "b8ba4ece",
+   "hash": "16664125",
    "notes": [
     {
      "d": "2026-12-20",
-     "t": "The release schedule now expects Census's yearly numbers around July 1 (when the 2025 numbers came out), not June 1."
+     "t": "Looks for Census's yearly numbers monthly instead of weekly, and weekly only from mid-June until the new year's numbers arrive. The release schedule now expects them around July 1 (when the 2025 numbers came out), not June 1."
     },
     {
      "d": "2026-12-20",

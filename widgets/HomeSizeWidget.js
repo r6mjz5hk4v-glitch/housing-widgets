@@ -15,8 +15,8 @@ function setting(key, fallback) {
 // How big new single-family homes sold are, by square feet, over time, from the U.S. Census
 // Bureau's Characteristics of New Housing: homes sold each year since 1999 in Census's six size
 // groups (under 1,400 up to 4,000+), and Census's published median and average (since 1978).
-// One small Excel file, posted once a year in June or July; the phone reads it itself (at most
-// weekly, only when it changed). No keys, no GitHub job.
+// One small Excel file, posted once a year in June or July; the phone reads it itself (monthly,
+// weekly from mid-June until it's in; only when it changed). No keys, no GitHub job.
 // Small widget: the median new home sold, its trend since 1978, and the latest year by size.
 // Tap for the full screen (release schedule, every chart, hold to read a year).
 // Share as PDF: two 16:9 slides.
@@ -190,8 +190,8 @@ function updWV(wv) {
 // ---------- Config ----------
 // One source: the U.S. Census Bureau's "Characteristics of New Housing" table of new
 // single-family homes SOLD by square feet (one small Excel file). Census posts each year's
-// numbers once a year, in June or July. The phone downloads the file at most once a week (and reads it
-// only when Census changed it), in a hidden web page with SheetJS. A copy of the numbers is
+// numbers once a year, in June or July. The phone looks at the file monthly, weekly from mid-June
+// until the new year's numbers are in (and reads it only when Census changed it), in a hidden web page with SheetJS. A copy of the numbers is
 // built into this script, so it works offline.
 const CHARS_URLS = {
   sold: "https://www.census.gov/construction/chars/xls/soldsquarefeet_cust.xls",
@@ -200,8 +200,15 @@ const CHARS_PAGE = "https://www.census.gov/construction/chars/current.html";
 const SHEETJS = ["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
                  "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"];
 const STORE_FILE = "new-home-size-v2.json";
-const CHECK_DAYS = 7;           // Census posts once a year; look at most weekly
-const WIDGET_CHECK_DAYS = 21;   // the home-screen widget looks itself only if the app hasn't in this long
+// Census posts once a year (June or July): look monthly, and weekly from mid-June until the
+// new year's numbers are in (or a late year's numbers finally show up)
+const CHECK_DAYS = 30, WINDOW_CHECK_DAYS = 7;
+const WIDGET_CHECK_DAYS = 60;   // the home-screen widget looks itself only if the app hasn't in this long
+function checkEvery(s) {
+  const now = new Date(), have = lastYear(s.data.sold), want = now.getUTCFullYear() - 1;
+  const inWindow = now.getUTCMonth() > 5 || (now.getUTCMonth() === 5 && now.getUTCDate() >= 15);
+  return inWindow && have < want ? WINDOW_CHECK_DAYS : CHECK_DAYS;
+}
 const PREVIEW_WIDGET_IN_APP = false;
 const TZ = "America/Chicago";   // times are shown in Central time
 
@@ -337,7 +344,7 @@ async function parser() {
 async function refresh(force) {
   let s = current();
   const ageDays = (Date.now() - (s.checked || 0)) / 864e5;
-  if (!force && ageDays < CHECK_DAYS) return s;
+  if (!force && ageDays < checkEvery(s)) return s;
   const errors = {}, data = { ...s.data }, lastModified = { ...(s.lastModified || {}) };
   let wv = null;
   for (const [kind, url] of Object.entries(CHARS_URLS)) {
@@ -1090,7 +1097,7 @@ function renderAll() {
   renderSched(); renderPicker(); renderCharts();
   el("note").textContent = "Source: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes sold in the U.S. each year, " +
     "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), since 1999, and Census’s published median and average, since 1978. " +
-    "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers once, in June or July; the phone looks at its file at most once a week and reads it only when it changed.";
+    "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers once, in June or July; the phone looks at its file monthly (weekly from mid-June until the new year’s numbers are in) and reads it only when it changed.";
   el("progress").textContent = D.progress || "";
   el("progress").style.color = /couldn|took|failed/i.test(D.progress || "") ? "#FF9F0A" : "";
 }
@@ -1341,7 +1348,7 @@ if (config.runsInWidget || PREVIEW_WIDGET_IN_APP) {
 } else {
   try {
     const s = current();
-    await openFullScreen(s, (Date.now() - (s.checked || 0)) / 864e5 >= CHECK_DAYS);
+    await openFullScreen(s, (Date.now() - (s.checked || 0)) / 864e5 >= checkEvery(s));
   } catch (e) {
     const a = new Alert();
     a.title = "Couldn't open New Home Size";
