@@ -273,8 +273,12 @@
     "fred"
    ],
    "sig": "// Home Size for Scriptable",
-   "hash": "18c1bb72",
+   "hash": "fc20f001",
    "notes": [
+    {
+     "d": "2026-12-20",
+     "t": "Size groups now go back to 1973: tap 1973–2007 above the size chart for Census's older groups (with a real under-2,000 split), plus a new line of the share at 2,400 sq ft or more for every year since 1973. Medians now start in 1973 too. The PDF adds a fourth slide."
+    },
     {
      "d": "2026-12-20",
      "t": "New cover chart: the median size of new homes started each quarter (since 1999) against homes completed (since 1987), from Census through FRED with your key. It also leads the full screen and the PDF, which now has three slides."
@@ -282,10 +286,6 @@
     {
      "d": "2026-12-20",
      "t": "Looks for Census's yearly numbers monthly instead of weekly, and weekly only from mid-June until the new year's numbers arrive. The release schedule now expects them around July 1 (when the 2025 numbers came out), not June 1."
-    },
-    {
-     "d": "2026-12-20",
-     "t": "Now new homes sold only, straight from Census's own yearly table: homes sold by size since 1999, and Census's official median and average since 1978. Existing-home and listing charts are gone, and so is the daily GitHub job: the phone reads Census's small file itself, at most once a week."
     }
    ]
   },

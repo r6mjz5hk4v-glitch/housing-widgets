@@ -15,9 +15,10 @@ function setting(key, fallback) {
 // How big new single-family homes are, over time, from the U.S. Census Bureau:
 // - the median size of homes started (since 1999) and completed (since 1987), quarterly,
 //   seasonally adjusted (Quarterly Starts and Completions by Purpose and Design, via FRED);
-// - homes sold each year since 1999 in Census's six size groups (under 1,400 up to 4,000+),
-//   and Census's published median and average (since 1978), from Characteristics of New
-//   Housing: one small Excel file a year (June or July) the phone reads itself.
+// - homes sold each year by size: since 1999 in Census's six size groups (under 1,400 up to
+//   4,000+), from Characteristics of New Housing, one small Excel file a year (June or July)
+//   the phone reads itself; 1973-2007 in Census's older groups, typed in from its annual
+//   reports; and Census's median and average since 1973.
 // Needs your FRED key (Setup) for the quarterly line; without it, the built-in copy shows.
 // Small widget: the quarterly median, started vs completed, since 1987.
 // Tap for the full screen (release schedule, every chart, hold to read a date).
@@ -345,6 +346,14 @@ const BUCKET_HEX = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B45
 
 // __BUILTIN__ is replaced with Census's numbers when the script is shipped
 const BUILTIN = {"sold":{"rows":[[1999,880,119,203,269,146,106,37],[2000,877,113,196,260,152,117,40],[2001,908,103,203,271,170,122,40],[2002,973,110,214,286,180,138,45],[2003,1086,118,235,323,203,153,53],[2004,1203,121,249,352,232,179,70],[2005,1283,116,260,365,255,201,85],[2006,1051,88,205,306,204,169,78],[2007,776,63,156,222,146,125,63],[2008,485,38,97,147,90,76,38],[2009,375,30,80,109,73,56,27],[2010,323,23,63,99,65,51,23],[2011,306,21,58,89,61,55,23],[2012,368,17,62,107,79,74,30],[2013,429,17,58,126,96,93,40],[2014,437,17,59,121,98,99,43],[2015,501,16,64,142,119,108,53],[2016,561,17,79,168,129,118,50],[2017,613,21,90,180,141,127,55],[2018,617,21,94,184,152,121,46],[2019,683,24,117,226,151,120,45],[2020,822,30,135,280,188,137,51],[2021,771,30,130,262,174,129,46],[2022,641,19,109,219,150,104,39],[2023,666,23,115,230,155,108,35],[2024,686,29,144,238,144,95,36],[2025,678,29,144,236,134,93,41]],"med":[[1978,1650,1750],[1979,1650,1760],[1980,1570,1700],[1981,1560,1710],[1982,1530,1690],[1983,1580,1740],[1984,1610,1790],[1985,1590,1760],[1986,1650,1810],[1987,1760,1900],[1988,1800,1960],[1989,1860,2000],[1990,1890,2050],[1991,1900,2050],[1992,1900,2060],[1993,1900,2060],[1994,1900,2050],[1995,1880,2050],[1996,1940,2090],[1997,1960,2140],[1998,2000,2170],[1999,2033,2221],[2000,2077,2265],[2001,2099,2282],[2002,2134,2301],[2003,2125,2315],[2004,2169,2366],[2005,2235,2414],[2006,2237,2456],[2007,2235,2479],[2008,2234,2473],[2009,2202,2422],[2010,2255,2457],[2011,2295,2494],[2012,2390,2585],[2013,2478,2662],[2014,2526,2707],[2015,2524,2724],[2016,2466,2650],[2017,2457,2645],[2018,2435,2602],[2019,2322,2518],[2020,2318,2502],[2021,2315,2492],[2022,2328,2503],[2023,2286,2470],[2024,2210,2404],[2025,2194,2409]]},"fred":{"starts":[["1999-01",2019],["1999-04",2028],["1999-07",2017],["1999-10",2035],["2000-01",2109],["2000-04",2039],["2000-07",2072],["2000-10",2087],["2001-01",2119],["2001-04",2124],["2001-07",2051],["2001-10",2087],["2002-01",2107],["2002-04",2083],["2002-07",2103],["2002-10",2153],["2003-01",2134],["2003-04",2126],["2003-07",2143],["2003-10",2117],["2004-01",2175],["2004-04",2138],["2004-07",2124],["2004-10",2193],["2005-01",2263],["2005-04",2250],["2005-07",2242],["2005-10",2238],["2006-01",2272],["2006-04",2292],["2006-07",2230],["2006-10",2256],["2007-01",2309],["2007-04",2230],["2007-07",2209],["2007-10",2201],["2008-01",2206],["2008-04",2216],["2008-07",2082],["2008-10",2131],["2009-01",2106],["2009-04",2087],["2009-07",2091],["2009-10",2145],["2010-01",2151],["2010-04",2174],["2010-07",2159],["2010-10",2181],["2011-01",2336],["2011-04",2279],["2011-07",2236],["2011-10",2306],["2012-01",2320],["2012-04",2312],["2012-07",2295],["2012-10",2321],["2013-01",2472],["2013-04",2446],["2013-07",2491],["2013-10",2465],["2014-01",2478],["2014-04",2472],["2014-07",2469],["2014-10",2445],["2015-01",2519],["2015-04",2478],["2015-07",2440],["2015-10",2442],["2016-01",2465],["2016-04",2386],["2016-07",2391],["2016-10",2440],["2017-01",2392],["2017-04",2385],["2017-07",2373],["2017-10",2374],["2018-01",2435],["2018-04",2346],["2018-07",2324],["2018-10",2316],["2019-01",2347],["2019-04",2257],["2019-07",2262],["2019-10",2252],["2020-01",2280],["2020-04",2263],["2020-07",2273],["2020-10",2265],["2021-01",2284],["2021-04",2299],["2021-07",2326],["2021-10",2335],["2022-01",2310],["2022-04",2298],["2022-07",2283],["2022-10",2207],["2023-01",2256],["2023-04",2180],["2023-07",2214],["2023-10",2145],["2024-01",2139],["2024-04",2161],["2024-07",2142],["2024-10",2194],["2025-01",2187],["2025-04",2119],["2025-07",2166],["2025-10",2179],["2026-01",2205],["2026-04",2178],["2026-07",2164]],"comps":[["1987-01",1725],["1987-04",1730],["1987-07",1755],["1987-10",1800],["1988-01",1825],["1988-04",1825],["1988-07",1800],["1988-10",1810],["1989-01",1805],["1989-04",1835],["1989-07",1880],["1989-10",1850],["1990-01",1935],["1990-04",1890],["1990-07",1890],["1990-10",1940],["1991-01",1920],["1991-04",1870],["1991-07",1850],["1991-10",1920],["1992-01",1925],["1992-04",1900],["1992-07",1895],["1992-10",1945],["1993-01",1945],["1993-04",1945],["1993-07",1945],["1993-10",1945],["1994-01",1910],["1994-04",1945],["1994-07",1930],["1994-10",1945],["1995-01",1945],["1995-04",1930],["1995-07",1870],["1995-10",1915],["1996-01",1935],["1996-04",1945],["1996-07",1975],["1996-10",1965],["1997-01",1985],["1997-04",1965],["1997-07",1945],["1997-10",2000],["1998-01",2000],["1998-04",1985],["1998-07",2000],["1998-10",2015],["1999-01",2032],["1999-04",2046],["1999-07",1998],["1999-10",2026],["2000-01",2071],["2000-04",2043],["2000-07",2048],["2000-10",2067],["2001-01",2109],["2001-04",2111],["2001-07",2098],["2001-10",2094],["2002-01",2140],["2002-04",2088],["2002-07",2085],["2002-10",2139],["2003-01",2121],["2003-04",2154],["2003-07",2106],["2003-10",2144],["2004-01",2139],["2004-04",2142],["2004-07",2132],["2004-10",2145],["2005-01",2187],["2005-04",2191],["2005-07",2231],["2005-10",2272],["2006-01",2195],["2006-04",2251],["2006-07",2308],["2006-10",2249],["2007-01",2302],["2007-04",2245],["2007-07",2258],["2007-10",2272],["2008-01",2242],["2008-04",2153],["2008-07",2231],["2008-10",2211],["2009-01",2248],["2009-04",2159],["2009-07",2140],["2009-10",2053],["2010-01",2139],["2010-04",2098],["2010-07",2207],["2010-10",2180],["2011-01",2249],["2011-04",2208],["2011-07",2242],["2011-10",2220],["2012-01",2301],["2012-04",2256],["2012-07",2337],["2012-10",2308],["2013-01",2311],["2013-04",2394],["2013-07",2404],["2013-10",2416],["2014-01",2479],["2014-04",2443],["2014-07",2462],["2014-10",2465],["2015-01",2462],["2015-04",2460],["2015-07",2488],["2015-10",2482],["2016-01",2448],["2016-04",2443],["2016-07",2413],["2016-10",2401],["2017-01",2444],["2017-04",2451],["2017-07",2377],["2017-10",2414],["2018-01",2410],["2018-04",2419],["2018-07",2335],["2018-10",2399],["2019-01",2318],["2019-04",2351],["2019-07",2276],["2019-10",2275],["2020-01",2245],["2020-04",2246],["2020-07",2258],["2020-10",2281],["2021-01",2217],["2021-04",2283],["2021-07",2281],["2021-10",2293],["2022-01",2265],["2022-04",2325],["2022-07",2309],["2022-10",2314],["2023-01",2287],["2023-04",2244],["2023-07",2221],["2023-10",2199],["2024-01",2175],["2024-04",2101],["2024-07",2169],["2024-10",2155],["2025-01",2168],["2025-04",2147],["2025-07",2167],["2025-10",2097],["2026-01",2187],["2026-04",2102],["2026-07",2150]],"asOf":"2026-11-18"}};
+// New homes sold by size, 1973-2007, in Census's older size groups (Census changed the groups
+// with the 2008 data). Typed in once from Census's annual Characteristics of New Housing
+// reports (the 1977, 1980, 1985, 1990, 1995, 1999 and 2007 editions): [year, total, under
+// 1,200, 1,200-1,599, 1,600-1,999, 2,000-2,399, 2,400 or more], thousands of homes. Each
+// year's groups add up to its total, and 1999-2007 match today's table. These years never
+// change. Plus the medians and averages for 1973-1977, which today's table doesn't have.
+const HISTORY = {"rows":[[1973,634,143,205,138,84,65],[1974,519,117,153,115,79,55],[1975,549,125,167,125,76,57],[1976,646,119,195,159,101,72],[1977,819,143,249,205,125,97],[1978,817,141,235,205,125,111],[1979,709,122,204,177,107,99],[1980,530,113,165,119,67,67],[1981,436,99,130,87,58,62],[1982,412,93,133,84,47,54],[1983,623,119,201,137,74,92],[1984,639,111,205,141,77,105],[1985,688,115,231,149,88,103],[1986,750,110,241,164,109,126],[1987,671,74,195,157,114,131],[1988,676,63,186,162,114,151],[1989,650,67,159,149,117,158],[1990,534,52,125,121,90,146],[1991,509,48,116,115,92,138],[1992,610,52,142,141,110,166],[1993,666,50,151,162,121,183],[1994,670,52,154,166,122,175],[1995,667,50,156,163,121,177],[1996,757,51,174,179,140,212],[1997,804,50,175,190,150,239],[1998,886,46,182,212,170,275],[1999,880,42,177,204,167,289],[2000,877,39,164,202,163,308],[2001,908,34,171,202,170,331],[2002,973,32,185,211,183,363],[2003,1086,37,194,243,203,410],[2004,1203,36,203,261,223,480],[2005,1283,32,204,272,234,541],[2006,1051,28,158,220,193,451],[2007,776,20,119,163,140,334]],"med":[[1973,1540,1660],[1974,1565,1670],[1975,1560,1660],[1976,1620,1710],[1977,1630,1720]]};
+const OLD_LABELS = ["Under 1,200", "1,200–1,599", "1,600–1,999", "2,000–2,399", "2,400+"];
 
 // the reader for Census's Excel files (plain browser JavaScript, run in a hidden web page)
 const CHARS_PARSE_JS = `// Reads Census's "Characteristics of New Housing" square-feet table (one old-style Excel file
@@ -532,16 +541,18 @@ async function refreshWithin(seconds, force) {
 }
 
 // ---------- Shaping the numbers for the charts ----------
-// per kind: years, the six shares (%), the share under 1,800 and at 3,000+, the medians
-function shapeKind(d, name) {
-  const out = { name, years: [], b: [], small: [], large: [], total: [], medYears: [], med: [], avg: [] };
+// per set of size groups: years, the shares (%), the share under 1,800 and at 3,000+ (today's
+// groups only), the share at 2,400+ (the one edge both sets of groups have), the medians
+function shapeKind(d, name, labels, bigFrom) {
+  const out = { name, labels, years: [], b: [], small: [], large: [], big: [], total: [], medYears: [], med: [], avg: [] };
+  const pc = (v, tot) => Math.round((1000 * v) / tot) / 10;
   (d.rows || []).forEach((r) => {
-    const parts = r.slice(2, 8), tot = parts.reduce((a, v) => a + v, 0);
+    const parts = r.slice(2, 2 + labels.length), tot = parts.reduce((a, v) => a + v, 0);
     if (!(tot > 0)) return;
-    const b = parts.map((v) => Math.round((1000 * v) / tot) / 10);
-    out.years.push(r[0]); out.b.push(b); out.total.push(r[1]);
-    out.small.push(Math.round((1000 * (parts[0] + parts[1])) / tot) / 10);
-    out.large.push(Math.round((1000 * (parts[4] + parts[5])) / tot) / 10);
+    out.years.push(r[0]); out.b.push(parts.map((v) => pc(v, tot))); out.total.push(r[1]);
+    out.small.push(pc(parts[0] + parts[1], tot));
+    out.large.push(labels.length === 6 ? pc(parts[4] + parts[5], tot) : null);
+    out.big.push(pc(parts.slice(bigFrom).reduce((a, v) => a + v, 0), tot));
   });
   (d.med || []).forEach((m) => { out.medYears.push(m[0]); out.med.push(m[1]); out.avg.push(m[2]); });
   return out;
@@ -554,9 +565,23 @@ function shapeQ(f) {
   return { starts: one(f.starts), comps: one(f.comps) };
 }
 function shape(s) {
-  const kinds = [shapeKind(s.data.sold, "Sold")].filter((k) => k.years.length);
+  const cur = shapeKind(s.data.sold, "Sold", LABELS, 3);
+  const old = shapeKind(HISTORY, "Sold", OLD_LABELS, 4);
+  // the medians: today's table starts in 1978; the older reports add 1973-1977
+  if (cur.medYears.length && cur.medYears[0] > HISTORY.med[HISTORY.med.length - 1][0]) {
+    cur.medYears = HISTORY.med.map((m) => m[0]).concat(cur.medYears);
+    cur.med = HISTORY.med.map((m) => m[1]).concat(cur.med);
+    cur.avg = HISTORY.med.map((m) => m[2]).concat(cur.avg);
+  }
+  const kinds = [cur].filter((k) => k.years.length);
+  // one line through every year: the share at 2,400 sq ft or more, older groups until 1998
+  const long = { years: [], v: [] };
+  old.years.forEach((y, i) => { if (!cur.years.length || y < cur.years[0]) { long.years.push(y); long.v.push(old.big[i]); } });
+  cur.years.forEach((y, i) => { long.years.push(y); long.v.push(cur.big[i]); });
+  cur.label = cur.years.length ? cur.years[0] + "–" + cur.years[cur.years.length - 1] : "";
+  old.label = old.years[0] + "–" + old.years[old.years.length - 1];
   const q = shapeQ(fredOf(s));
-  return { kinds, q, sched: schedule(s, kinds, q), errors: s.errors || null, checked: s.checked || 0, fredError: s.fredError || (!FRED_KEY ? "no FRED key on this phone: run the Setup script once to add it" : null) };
+  return { kinds, sizeSets: [cur, old].filter((k) => k.years.length), long, q, sched: schedule(s, kinds, q), errors: s.errors || null, checked: s.checked || 0, fredError: s.fredError || (!FRED_KEY ? "no FRED key on this phone: run the Setup script once to add it" : null) };
 }
 
 // ---------- Release schedule ----------
@@ -1126,10 +1151,15 @@ const PAGE_HTML = `<!DOCTYPE html>
   </div>
   <div>
     <div class="h2">New homes sold, by size</div>
-    <div class="regions" id="pick" style="display:none"></div>
+    <div class="regions" id="pick"></div>
     <div class="ro" id="ro1"></div>
     <div class="wrap"><svg class="chart" id="c1"></svg><div class="touch" id="t1"></div></div>
     <div id="bk1" style="margin-top:8px"></div>
+  </div>
+  <div>
+    <div class="h2">Share 2,400 sq ft or more, homes sold</div>
+    <div class="ro" id="ro4"></div>
+    <div class="wrap"><svg class="chart short" id="c4"></svg><div class="touch" id="t4"></div></div>
   </div>
   <div>
     <div class="h2">Median and average size, homes sold</div>
@@ -1149,7 +1179,9 @@ const PAGE_HTML = `<!DOCTYPE html>
 <script>
 var D = __DATA__;
 var COLORS = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B456C6"];
-var LABELS = ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000–3,999", "4,000+"];
+var COLORS5 = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#B456C6"];
+function colorsOf(s) { return s.labels.length === 6 ? COLORS : COLORS5; }
+function SZ() { return D.sizeSets[state.k] || D.sizeSets[0]; }
 var MEDC = "#FFD60A", AVGC = "#64A8FF", COMPLC = "#8E8E93";
 function qLab(d) { return "Q" + (Math.floor((+d.slice(5, 7) - 1) / 3) + 1) + " " + d.slice(0, 4); }
 var state = { k: 0, cur: {} };
@@ -1233,22 +1265,31 @@ function drawQuarterly() {
 }
 // 1. New homes by size: stacked shares by year
 function drawSizes() {
-  var s = K(), svg = el("c1"), n = s.years.length;
+  var s = SZ(), svg = el("c1"), n = s.years.length, C = colorsOf(s), nb = s.labels.length;
   var F = frame(svg, s.years[0], s.years[n - 1], 0, 100, 20, function (v) { return v + "%"; }), out = F.head;
-  for (var k = 5; k >= 0; k--) {
+  for (var k = nb - 1; k >= 0; k--) {
     var d = "";
     for (var i = 0; i < n; i++) d += (i ? "L" : "M") + F.X(s.years[i]).toFixed(1) + "," + F.Y(Math.min(100, sum(s.b[i], 0, k + 1))).toFixed(1);
     for (var j = n - 1; j >= 0; j--) d += "L" + F.X(s.years[j]).toFixed(1) + "," + F.Y(sum(s.b[j], 0, k)).toFixed(1);
-    out += '<path d="' + d + 'Z" fill="' + COLORS[k] + '"/>';
+    out += '<path d="' + d + 'Z" fill="' + C[k] + '"/>';
   }
   var i0 = pick("c1", s.years), b = s.b[i0], items = [];
-  for (var k2 = 0; k2 < 6; k2++) items.push({ y: F.Y(sum(b, 0, k2) + b[k2] / 2), v: p0(b[k2]), c: COLORS[k2] });
+  for (var k2 = 0; k2 < nb; k2++) items.push({ y: F.Y(sum(b, 0, k2) + b[k2] / 2), v: p0(b[k2]), c: C[k2] });
   svg.innerHTML = out + cursorAt(F, state.cur.c1 != null ? s.years[i0] : null) + sideLabels(F, items);
   var back = s.years.indexOf(s.years[i0] - 10);
-  el("ro1").innerHTML = "Homes " + esc(s.name.toLowerCase()) + " in " + s.years[i0] + " <span>· " + sq(s.total[i0] * 1000) + " homes</span>";
+  el("ro1").innerHTML = "Homes sold in " + s.years[i0] + " <span>· " + sq(s.total[i0] * 1000) + " homes" + (nb === 5 ? " · Census’s older size groups (through 2007)" : "") + "</span>";
   var h = "";
-  for (var k3 = 5; k3 >= 0; k3--) h += '<div class="bk"><span><i style="background:' + COLORS[k3] + '"></i>' + LABELS[k3] + ' sq ft</span><b>' + pct(b[k3]) + '</b><span class="c">' + (back >= 0 ? signed(b[k3] - s.b[back][k3], " pts vs " + s.years[back]) : "") + '</span></div>';
+  for (var k3 = nb - 1; k3 >= 0; k3--) h += '<div class="bk"><span><i style="background:' + C[k3] + '"></i>' + s.labels[k3] + ' sq ft</span><b>' + pct(b[k3]) + '</b><span class="c">' + (back >= 0 ? signed(b[k3] - s.b[back][k3], " pts vs " + s.years[back]) : "") + '</span></div>';
   el("bk1").innerHTML = h;
+}
+// 4. One line through every year: the share at 2,400 sq ft or more (both sets of groups break there)
+function drawLong() {
+  var L = D.long, svg = el("c4");
+  if (!L || !L.years.length) { svg.innerHTML = ""; return; }
+  var R = range(L.v, 5), F = frame(svg, L.years[0], L.years[L.years.length - 1], R.lo, R.hi, R.st, function (v) { return v + "%"; });
+  var i = pick("c4", L.years);
+  svg.innerHTML = F.head + path(F, L.years, L.v, COLORS[5], 2.2) + cursorAt(F, state.cur.c4 != null ? L.years[i] : null) + sideLabels(F, [{ y: F.Y(L.v[i]), v: p0(L.v[i]), c: COLORS[5] }]);
+  el("ro4").innerHTML = L.years[i] + ": " + pct(L.v[i]) + " <span>· every year since " + L.years[0] + "</span>";
 }
 // 2. Census's median and average, every year Census has
 function drawMedians() {
@@ -1287,15 +1328,16 @@ function renderSched() {
   }).join("");
 }
 function renderPicker() {
-  el("pick").innerHTML = D.kinds.map(function (s, k) { return '<button data-k="' + k + '"' + (k === state.k ? ' class="on"' : '') + '>' + esc(s.name) + '</button>'; }).join("");
+  el("pick").innerHTML = D.sizeSets.map(function (s, k) { return '<button data-k="' + k + '"' + (k === state.k ? ' class="on"' : '') + '>' + esc(s.label) + '</button>'; }).join("");
 }
-function renderCharts() { drawQuarterly(); drawSizes(); drawMedians(); drawSmallLarge(); }
+function renderCharts() { drawQuarterly(); drawSizes(); drawLong(); drawMedians(); drawSmallLarge(); }
 function renderAll() {
   renderSched(); renderPicker(); renderCharts();
   el("note").textContent = "Quarterly medians: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, through FRED (HOUSTSFLAM1FQ for homes started, since 1999; COMPSFLAM1FQ for homes completed, since 1987): median square feet of new single-family homes, seasonally adjusted." +
     (D.fredError ? " Last FRED request: " + D.fredError + "." : "") + " " +
     "Homes sold: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes sold in the U.S. each year, " +
     "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), since 1999, and Census’s published median and average, since 1978. " +
+    "1973–2007 by size: Census’s older size groups (under 1,200; 1,200–1,599; 1,600–1,999; 2,000–2,399; 2,400 or more), typed in from its annual Characteristics of New Housing reports; Census changed the groups with the 2008 data, so the two sets overlap in 1999–2007 and only the 2,400 sq ft edge lines up across both. Medians for 1973–1977 come from the same reports. " +
     "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers once, in June or July; the phone looks at its file monthly (weekly from mid-June until the new year’s numbers are in) and reads it only when it changed.";
   el("progress").textContent = D.progress || "";
   el("progress").style.color = /couldn|took|failed/i.test(D.progress || "") ? "#FF9F0A" : "";
@@ -1308,9 +1350,9 @@ function readAt(id, e) {
   if (!F) return;
   var f = Math.max(0, Math.min(1, (e.clientX - r.left - F.L) / (F.R - F.L)));
   state.cur[id] = F.x0 + f * (F.x1 - F.x0);
-  if (id === "c0") drawQuarterly(); else if (id === "c1") drawSizes(); else if (id === "c2") drawMedians(); else drawSmallLarge();
+  if (id === "c0") drawQuarterly(); else if (id === "c1") drawSizes(); else if (id === "c2") drawMedians(); else if (id === "c4") drawLong(); else drawSmallLarge();
 }
-["0", "1", "2", "3"].forEach(function (k) {
+["0", "1", "2", "3", "4"].forEach(function (k) {
   var layer = el("t" + k), id = "c" + k;
   layer.addEventListener("pointerdown", function (e) { held = id; readAt(id, e); });
   layer.addEventListener("pointermove", function (e) { if (held === id) readAt(id, e); });
@@ -1344,7 +1386,7 @@ function safeRender() {
 window.onerror = function (msg) { if (!rendered) showError(String(msg)); };
 window.update = function (n) {
   D = n; window.__wantData = false;
-  if (state.k >= D.kinds.length) state.k = 0;
+  if (state.k >= D.sizeSets.length) state.k = 0;
   state.cur = {};
   safeRender();
 };
@@ -1363,10 +1405,11 @@ window.printPdf = function (jsPDF, fonts) {
     FACE = "Narrow";
   }
   var INK = [28, 28, 30], GRY = [110, 110, 115], RULE = [222, 222, 226];
+  var OLDL = ["Under 1,200", "1,200–1,599", "1,600–1,999", "2,000–2,399", "2,400+"];
   var PC = [[52, 128, 196], [50, 128, 62], [196, 152, 30], [214, 118, 60], [196, 64, 58], [146, 62, 170]];
   var CC = [179, 134, 0], CS = [10, 98, 208];
   function font(bold, size, c) { doc.setFont(FACE, bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(c[0], c[1], c[2]); }
-  var pages = 3;
+  var pages = 4;
   function headline(text) {
     var size = 21, lines;
     do { font(true, size, INK); lines = doc.splitTextToSize(text, W - 72); size -= 1; } while (lines.length > 1 && size > 15);
@@ -1461,10 +1504,11 @@ window.printPdf = function (jsPDF, fonts) {
     legendP(FQ, [{ t: "Homes started (since 1999)", c: CC }, { t: "Homes completed (since 1987)", c: [150, 150, 156] }], W / 2 - 25);
     banner(1, qLab(qs.d[qn - 1]), "Source: U.S. Census Bureau and HUD, Quarterly Starts and Completions by Purpose and Design, via FRED (HOUSTSFLAM1FQ, COMPSFLAM1FQ): median square feet of floor area, new single-family homes started and completed, seasonally adjusted.");
     doc.addPage([W, H], "landscape");
-  } else pages = 2;
+  } else pages = 3;
 
   // ---- 1. New homes by size ----
   var s = K(), n = s.years.length, lb = s.b[n - 1], y0 = s.years[0], y1 = s.years[n - 1], k10 = s.years.indexOf(y1 - 10);
+  var PC5 = [PC[0], PC[1], PC[2], PC[3], PC[5]];
   var now = s.small[n - 1], was = k10 >= 0 ? s.small[k10] : null, verb = s.name === "Sold" ? "Sold" : "Completed";
   top = headline(p0(now) + " of New Homes " + verb + " in " + y1 + " Were Under 1,800 Sq Ft" + (was != null ? ", " + (Math.round(now) > Math.round(was) ? "Up" : Math.round(now) < Math.round(was) ? "Down" : "the Same as") + " from " + p0(was) + " in " + (y1 - 10) : ""));
   titles(top, "New Single-Family Homes " + verb + ", by Size", "Yearly, share of homes by square feet · " + y0 + " to " + y1, W / 2);
@@ -1476,7 +1520,7 @@ window.printPdf = function (jsPDF, fonts) {
     poly(pts, PC[k]);
   }
   var ends = [];
-  for (var k2 = 0; k2 < 6; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: LABELS[k2], c: PC[k2] });
+  for (var k2 = 0; k2 < 6; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: s.labels[k2], c: PC[k2] });
   endLabels(F, ends, 8);
   banner(qn ? 2 : 1, String(y1));
 
@@ -1510,6 +1554,32 @@ window.printPdf = function (jsPDF, fonts) {
   endLabels(FR, [{ y: FR.Y(s.small[n - 1]), t: p0(s.small[n - 1]), c: PC[0] }, { y: FR.Y(s.large[n - 1]), t: p0(s.large[n - 1]), c: PC[5] }], 6);
   legendP(FR, [{ t: "Under 1,800 sq ft", c: PC[0] }, { t: "3,000 sq ft or more", c: PC[5] }], cxR);
   banner(qn ? 3 : 2, String(Math.max(y1, cy || 0)));
+
+  // ---- 3. Back to 1973: the older size groups, and the 2,400+ line through every year ----
+  var o = D.sizeSets.length > 1 ? D.sizeSets[1] : null, L = D.long;
+  if (o && L && L.years.length) {
+    doc.addPage([W, H], "landscape");
+    var on = o.years.length, ou = sum(o.b[0], 0, 3), ou7 = sum(o.b[on - 1], 0, 3);
+    top = headline(p0(ou) + " of New Homes Sold in " + o.years[0] + " Were Under 2,000 Sq Ft; by " + o.years[on - 1] + ", " + p0(ou7));
+    var hv2 = [{ L: 62, R: W / 2 - 92 }, { L: W / 2 + 40, R: W - 62 }], cxo = (hv2[0].L + hv2[0].R) / 2;
+    titles(top, "New Homes Sold by Size, Older Census Groups", "Yearly, share of homes · " + o.years[0] + " to " + o.years[on - 1], cxo);
+    var FO = frameP(top, hv2[0].L, hv2[0].R, o.years[0], o.years[on - 1], 0, 100, 20, function (v) { return v + "%"; });
+    for (var k5 = 4; k5 >= 0; k5--) {
+      var p5 = [];
+      for (var i5 = 0; i5 < on; i5++) p5.push([FO.X(o.years[i5]), FO.Y(Math.min(100, sum(o.b[i5], 0, k5 + 1)))]);
+      for (var j5 = on - 1; j5 >= 0; j5--) p5.push([FO.X(o.years[j5]), FO.Y(sum(o.b[j5], 0, k5))]);
+      poly(p5, PC5[k5]);
+    }
+    var lo5 = o.b[on - 1], e5 = [];
+    for (var m5 = 0; m5 < 5; m5++) e5.push({ y: FO.Y(sum(lo5, 0, m5) + lo5[m5] / 2), t: p0(lo5[m5]), r: OLDL[m5], c: PC5[m5] });
+    endLabels(FO, e5, 6);
+    var cxl = (hv2[1].L + hv2[1].R) / 2, RL = range(L.v, 5), ln = L.years.length;
+    titles(top, "Share of New Homes Sold at 2,400 Sq Ft or More", "Yearly, every year since " + L.years[0], cxl);
+    var FL2 = frameP(top, hv2[1].L, hv2[1].R, L.years[0], L.years[ln - 1], RL.lo, RL.hi, RL.st, function (v) { return v + "%"; });
+    lineP(FL2, L.years, L.v, PC[5], 2.2);
+    endLabels(FL2, [{ y: FL2.Y(L.v[ln - 1]), t: p0(L.v[ln - 1]), c: PC[5] }], 6);
+    banner(qn ? 4 : 3, String(L.years[ln - 1]), "Source: U.S. Census Bureau, Characteristics of New Housing: new single-family homes sold by square feet. 1973-2007 in Census's older size groups, from its annual reports (Census changed the groups in 2008); the 2,400+ line uses those groups through 1998 and today's after.");
+  } else pages = pages - 1;
   return doc;
 };
 
