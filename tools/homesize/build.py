@@ -85,7 +85,8 @@ def download(url, max_mb=900):
     """to a temp file; returns (path, headers)"""
     with request(url, timeout=600) as r:
         hdr = {"lastModified": r.headers.get("Last-Modified"), "etag": r.headers.get("ETag"), "size": r.headers.get("Content-Length")}
-        fd, p = tempfile.mkstemp()
+        ext = re.search(r"(\.[A-Za-z0-9]{2,5})(?:\?|$)", url)
+        fd, p = tempfile.mkstemp(suffix=ext.group(1).lower() if ext else "")  # openpyxl goes by the extension
         n = 0
         with os.fdopen(fd, "wb") as f:
             while True:
@@ -354,6 +355,7 @@ def soc(cache, probe):
         if u in seen and same_version(seen[u].get("hdr"), h) and "res" in seen[u]:
             continue
         say("  reading", u)
+        time.sleep(1)  # census.gov answers too many quick requests with 429
         try:
             p, hdr = download(u)
             items = []
