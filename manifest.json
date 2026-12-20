@@ -268,11 +268,15 @@
    "name": "Home Size",
    "file": "HomeSizeWidget.js",
    "title": "Home Size",
-   "about": "New vs existing homes by square feet: buckets over time, share under 2,000 sq ft",
+   "about": "New homes by square feet over time, plus Census's median sizes",
    "needs": [],
    "sig": "// Home Size for Scriptable",
-   "hash": "1945d3d0",
+   "hash": "562fada4",
    "notes": [
+    {
+     "d": "2026-12-20",
+     "t": "Now new homes only, straight from Census's own yearly table: homes completed and sold by size since 1999, and Census's official medians. Existing-home and listing charts are gone, and so is the daily GitHub job: the phone reads Census's small file itself, at most once a week."
+    },
     {
      "d": "2026-12-19",
      "t": "New widget: how big new and existing homes are by square feet over time (Census new-home data, the American Housing Survey and Realtor.com listings), with new vs existing on one chart. Share as PDF makes three slides."

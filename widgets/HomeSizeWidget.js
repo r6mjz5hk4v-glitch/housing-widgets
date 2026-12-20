@@ -12,17 +12,14 @@ function setting(key, fallback) {
 
 
 // Home Size for Scriptable
-// How big new and existing homes are, by square feet, over time:
-// - new single-family homes started, completed and sold each year (U.S. Census Bureau,
-//   Survey of Construction: its public-use microdata, and its published table of homes sold);
-// - existing single-family homes, all of them and those bought by recent movers (American
-//   Housing Survey, every other year);
-// - the median size of homes listed for sale each month (Realtor.com);
-// - new against existing on one chart: the share under 2,000 sq ft, and the median size.
-// The raw files are large, so a GitHub job in this repo reads them daily and posts a small
-// summary (the "data" branch) that the phone downloads; a copy is built into this script.
-// Small widget: share under 2,000 sq ft, new vs existing, since 1994. Tap for the full screen
-// (release schedule, every chart, hold to read a year). Share as PDF: three 16:9 slides.
+// How big new single-family homes are, by square feet, over time, from the U.S. Census
+// Bureau's Characteristics of New Housing: homes completed and sold each year since 1999 in
+// Census's six size groups (under 1,400 up to 4,000+), and Census's published medians
+// (completed since 1973, sold since 1978). One small Excel file per kind, posted once a year
+// around June 1; the phone reads it itself (at most weekly, only when it changed). No keys.
+// Small widget: the median new home completed, its trend since 1999, and the latest year by
+// size. Tap for the full screen (release schedule, every chart, hold to read a year).
+// Share as PDF: two 16:9 slides.
 
 // ---- Update check (every 6 hours; one shared request for all the Housing Widgets) ----
 // When GitHub has a newer version of this widget: a thin yellow glow around the
@@ -191,33 +188,88 @@ function updWV(wv) {
 
 
 // ---------- Config ----------
-// The numbers come from the repo's own daily GitHub job (.github/workflows/homesize.yml),
-// which reads Census's and Realtor.com's files and posts one small summary on the "data"
-// branch. A copy of that summary is built into this script, so the widget works offline.
-const DATA_URL = "https://raw.githubusercontent.com/" + UPD_REPO + "/data/homesize/homesize.json";
-const STORE_FILE = "home-size-v1.json";
-const CHECK_HOURS = 6;          // the job runs daily; look for a new summary at most every 6 hours
-const WIDGET_BUDGET_S = 15;     // a widget only gets seconds; past this it uses the saved copy
+// One source: the U.S. Census Bureau's "Characteristics of New Housing" tables of new
+// single-family homes by square feet, one small Excel file for homes completed and one for
+// homes sold. Census posts each year's numbers once, around June 1. The phone downloads the
+// files at most once a week (and reads them only when Census changed them), in a hidden web
+// page with SheetJS. A copy of the numbers is built into this script, so it works offline.
+const CHARS_URLS = {
+  completed: "https://www.census.gov/construction/chars/xls/squarefeet_cust.xls",
+  sold: "https://www.census.gov/construction/chars/xls/soldsquarefeet_cust.xls",
+};
+const CHARS_PAGE = "https://www.census.gov/construction/chars/current.html";
+const SHEETJS = ["https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js",
+                 "https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"];
+const STORE_FILE = "new-home-size-v2.json";
+const CHECK_DAYS = 7;           // Census posts once a year; look at most weekly
+const WIDGET_CHECK_DAYS = 21;   // the home-screen widget looks itself only if the app hasn't in this long
 const PREVIEW_WIDGET_IN_APP = false;
 const TZ = "America/Chicago";   // times are shown in Central time
 
 const GRAY = "#98989F";
 const AMBER = "#FF9F0A";
-const NEWC = "#FFD60A";   // new homes
-const EXC = "#64A8FF";    // existing homes
-const LSTC = "#30D5C8";   // listings
-// the size buckets, smallest first (same colors on every chart)
-const BUCKET_HEX = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#B456C6"];
-// Census's survey files (new homes and the American Housing Survey) share these edges, so
-// new and existing homes line up bucket for bucket. Census's published new-home table uses
-// its own (1,400 / 1,800 / 2,400 / 3,000).
-const SET_A = { labels: ["Under 1,500", "1,500–1,999", "2,000–2,499", "2,500–2,999", "3,000+"], groups: [[0, 1, 2, 3], [4], [5], [6], [7, 8]] };
-const SET_B = { labels: ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000+"], groups: [[0], [1], [2], [3], [4, 5]] };
-const FINE_EDGES = [0, 500, 750, 1000, 1500, 2000, 2500, 3000, 4000, 6000];
-const CHARS_EDGES = [800, 1400, 1800, 2400, 3000, 4000, 6000];
+const COMPC = "#FFD60A";   // completed
+const SOLDC = "#64A8FF";   // sold
+// Census's size buckets, smallest first (same colors everywhere)
+const LABELS = ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000–3,999", "4,000+"];
+const BUCKET_HEX = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B456C6"];
 
-// __BUILTIN__ is replaced with the job's summary when the script is shipped
-const BUILTIN = {"v":1,"built":"2026-12-20T00:34:17Z","labels":["Under 500","500-749","750-999","1,000-1,499","1,500-1,999","2,000-2,499","2,500-2,999","3,000-3,999","4,000+"],"errors":{},"soc":{"starts":{"2022":{"best":{"w":[0,11641,10347,75779,229306,243110,166737,157359,78142],"n":13080}},"2023":{"best":{"w":[0,8710,13461,80691,239391,223212,145566,136077,65135],"n":12357}},"2024":{"best":{"w":[0,7589,16009,90719,274865,232201,154093,137698,66690],"n":13267}},"2025":{"best":{"w":[0,9448,16940,88577,251450,212582,134962,129670,69518],"n":12523}},"2026":{"best":{"w":[0,609,838,7592,17632,20596,12691,10061,5163],"n":1051}},"2021":{"best":{"w":[0,0,15120,73361,258889,271742,194811,183842,93744],"n":14527}},"2020":{"best":{"w":[0,0,13186,77011,231270,242865,170334,159142,73618],"n":13685}},"2019":{"best":{"w":[0,0,11850,63814,214841,205872,148126,146079,71834],"n":13146}},"2017":{"best":{"w":[0,0,12518,57811,176465,183372,140984,161618,81680],"n":13115}},"2018":{"best":{"w":[0,0,11773,61776,184329,204402,153287,156846,77510],"n":12904}},"2016":{"best":{"w":[0,0,10143,61578,162328,163575,124798,151183,72619],"n":12517}},"2015":{"best":{"w":[0,0,7874,57345,139288,142765,116019,133127,80391],"n":11918}},"2013":{"best":{"w":[0,0,6449,51827,117914,127677,100114,121641,63185],"n":11233}},"2014":{"best":{"w":[0,0,10137,55726,118859,133939,102220,124966,66832],"n":11540}},"2012":{"best":{"w":[0,0,11244,58916,113414,104600,78436,94086,43903],"n":10366}},"2011":{"best":{"w":[0,0,8025,49837,95439,85391,56900,70828,35544],"n":8982}},"2010":{"best":{"w":[0,0,12456,68075,110482,92625,62494,66396,33136],"n":9695}},"2008":{"best":{"w":[0,0,13807,85133,148979,125003,78142,87757,55483],"n":10396}},"2009":{"best":{"w":[0,0,11743,64811,111950,85975,52456,58922,30092],"n":8505}},"2006":{"best":{"w":[0,0,16862,177190,343925,300357,213798,228057,118671],"n":17193}},"2007":{"best":{"w":[0,0,15519,133177,238642,207001,138469,157083,92833],"n":14312}},"2005":{"best":{"w":[0,0,21727,213960,406491,360075,253441,264057,131247],"n":18903}},"2004":{"best":{"w":[0,0,14271,235798,408679,346175,225486,224562,106868],"n":20776}},"2003":{"best":{"w":[0,0,16328,226735,387115,319365,212964,206799,84840],"n":20599}},"2002":{"best":{"w":[0,0,17549,228265,341092,291520,182731,183585,73226],"n":19745}},"2001":{"best":{"w":[0,0,18099,208888,326193,262153,181605,165291,70051],"n":18997}},"2000":{"best":{"w":[0,0,23136,202740,320523,255729,161612,158207,72774],"n":19306}},"1999":{"best":{"w":[0,0,21509,231384,352085,271484,156918,158002,63583],"n":20121}},"1998":{"best":{"w":[0,0,12495,105159,153136,130567,80279,82958,38630],"n":10060}},"1997":{"best":{"w":[0,0,1621,10099,13435,11963,5623,6255,5173],"n":958}},"1996":{"best":{"w":[0,0,808,3396,3563,3508,2539,1429,1115],"n":279}},"1995":{"best":{"w":[0,0,324,1557,993,893,690,640,479],"n":88}},"1994":{"best":{"w":[0,0,0,0,120,90,0,0,0],"n":2}}},"completions":{"2022":{"best":{"w":[0,6119,9026,70904,239911,256901,185660,168803,83197],"n":13644}},"2023":{"best":{"w":[0,10810,11513,80095,242974,239009,161440,158822,82752],"n":13619}},"2024":{"best":{"w":[0,9800,13487,95555,280840,249244,158370,139949,66310],"n":13629}},"2025":{"best":{"w":[0,8251,16345,99919,274834,230760,146966,140278,72180],"n":13262}},"2026":{"best":{"w":[0,2150,4186,19491,51979,47916,33329,27619,13643],"n":2773}},"2021":{"best":{"w":[0,0,13501,72474,225911,247075,166264,163317,70380],"n":13018}},"2020":{"best":{"w":[0,0,12241,67090,223193,222019,155194,144067,70714],"n":13563}},"2019":{"best":{"w":[0,0,10795,69107,214065,208824,155419,155329,74931],"n":13331}},"2018":{"best":{"w":[0,0,13000,57678,173735,189513,148333,160216,77908],"n":12760}},"2017":{"best":{"w":[0,0,9626,53085,159967,171483,137328,157592,81995],"n":12627}},"2016":{"best":{"w":[0,0,8158,59440,160495,154874,120663,138863,76750],"n":12413}},"2014":{"best":{"w":[0,0,8374,54214,118324,128123,101736,122462,63148],"n":11320}},"2015":{"best":{"w":[0,0,8667,55300,120928,138729,107410,128464,70630],"n":11513}},"2013":{"best":{"w":[0,0,8339,52408,120295,118229,90025,106281,53755],"n":10728}},"2012":{"best":{"w":[0,0,12398,54348,100891,98524,70640,84199,38079],"n":9719}},"2011":{"best":{"w":[0,0,9975,60587,100512,85403,58612,72244,38041],"n":9403}},"2010":{"best":{"w":[0,0,13463,70102,120348,99533,63798,70632,34937],"n":9991}},"2009":{"best":{"w":[0,0,13410,71542,132881,100114,66634,68518,45474],"n":9306}},"2008":{"best":{"w":[0,0,15537,119420,189439,164438,106137,124087,82269],"n":12668}},"2007":{"best":{"w":[0,0,15048,150913,284202,248238,176493,197207,110916],"n":15867}},"2006":{"best":{"w":[0,0,18986,205420,396401,345652,248059,254479,131976],"n":18621}},"2005":{"best":{"w":[0,0,17300,209564,401201,349304,233622,252857,114573],"n":19816}},"2004":{"best":{"w":[0,0,15999,234651,391850,330783,223249,214429,90102],"n":20542}},"2003":{"best":{"w":[0,0,18853,216442,353853,302136,195792,194883,75429],"n":19752}},"2002":{"best":{"w":[0,0,16454,220898,337550,279494,183093,174644,73465],"n":19671}},"2001":{"best":{"w":[0,0,18517,205634,321906,265051,170533,166928,72610],"n":19145}},"2000":{"best":{"w":[0,0,20802,215017,338242,267222,161444,155680,65303],"n":19573}},"1999":{"best":{"w":[0,0,22820,232490,345079,270357,158478,153028,56989],"n":20021}},"1998":{"best":{"w":[0,0,718,12806,14843,13284,5754,4373,2559],"n":898}},"1997":{"best":{"w":[0,0,75,1393,3910,3295,1272,1414,592],"n":204}},"1996":{"best":{"w":[0,0,0,635,585,1408,540,470,68],"n":67}},"1995":{"best":{"w":[0,0,0,251,206,113,0,89,91],"n":11}}}},"chars":{"completed":{"rows":[[1999,1270.0,197.0,276.0,370.0,211.0,157.0,59.0],[2000,1242.0,178.0,268.0,363.0,208.0,158.0,66.0],[2001,1256.0,167.0,261.0,359.0,222.0,172.0,75.0],[2002,1325.0,172.0,283.0,375.0,240.0,180.0,76.0],[2003,1386.0,179.0,279.0,401.0,251.0,199.0,77.0],[2004,1532.0,186.0,311.0,433.0,291.0,219.0,92.0],[2005,1636.0,165.0,317.0,467.0,306.0,262.0,119.0],[2006,1654.0,164.0,312.0,452.0,326.0,263.0,137.0],[2007,1218.0,120.0,220.0,335.0,227.0,202.0,115.0],[2008,819.0,104.0,146.0,219.0,138.0,127.0,84.0],[2009,520.0,66.0,106.0,139.0,89.0,72.0,48.0],[2010,496.0,66.0,96.0,135.0,87.0,75.0,37.0],[2011,447.0,57.0,84.0,111.0,79.0,76.0,40.0],[2012,483.0,53.0,83.0,126.0,93.0,88.0,40.0],[2013,569.0,46.0,89.0,154.0,115.0,110.0,56.0],[2014,620.0,48.0,87.0,162.0,131.0,127.0,66.0],[2015,648.0,49.0,87.0,171.0,138.0,132.0,72.0],[2016,738.0,49.0,114.0,199.0,154.0,143.0,79.0],[2017,795.0,54.0,121.0,216.0,168.0,156.0,80.0],[2018,840.0,60.0,132.0,233.0,184.0,157.0,75.0],[2019,903.0,65.0,152.0,276.0,188.0,150.0,72.0],[2020,912.0,64.0,165.0,288.0,187.0,139.0,69.0],[2021,970.0,69.0,167.0,307.0,201.0,157.0,68.0],[2022,1022.0,72.0,165.0,325.0,222.0,161.0,78.0],[2023,999.0,87.0,177.0,304.0,196.0,155.0,80.0],[2024,1019.0,101.0,213.0,319.0,188.0,133.0,65.0],[2025,1005.0,107.0,209.0,302.0,182.0,135.0,70.0]],"hdr":{"lastModified":"Wed, 01 Jul 2026 12:58:49 GMT"}},"sold":{"rows":[[1999,880.0,119.0,203.0,269.0,146.0,106.0,37.0],[2000,877.0,113.0,196.0,260.0,152.0,117.0,40.0],[2001,908.0,103.0,203.0,271.0,170.0,122.0,40.0],[2002,973.0,110.0,214.0,286.0,180.0,138.0,45.0],[2003,1086.0,118.0,235.0,323.0,203.0,153.0,53.0],[2004,1203.0,121.0,249.0,352.0,232.0,179.0,70.0],[2005,1283.0,116.0,260.0,365.0,255.0,201.0,85.0],[2006,1051.0,88.0,205.0,306.0,204.0,169.0,78.0],[2007,776.0,63.0,156.0,222.0,146.0,125.0,63.0],[2008,485.0,38.0,97.0,147.0,90.0,76.0,38.0],[2009,375.0,30.0,80.0,109.0,73.0,56.0,27.0],[2010,323.0,23.0,63.0,99.0,65.0,51.0,23.0],[2011,306.0,21.0,58.0,89.0,61.0,55.0,23.0],[2012,368.0,17.0,62.0,107.0,79.0,74.0,30.0],[2013,429.0,17.0,58.0,126.0,96.0,93.0,40.0],[2014,437.0,17.0,59.0,121.0,98.0,99.0,43.0],[2015,501.0,16.0,64.0,142.0,119.0,108.0,53.0],[2016,561.0,17.0,79.0,168.0,129.0,118.0,50.0],[2017,613.0,21.0,90.0,180.0,141.0,127.0,55.0],[2018,617.0,21.0,94.0,184.0,152.0,121.0,46.0],[2019,683.0,24.0,117.0,226.0,151.0,120.0,45.0],[2020,822.0,30.0,135.0,280.0,188.0,137.0,51.0],[2021,771.0,30.0,130.0,262.0,174.0,129.0,46.0],[2022,641.0,19.0,109.0,219.0,150.0,104.0,39.0],[2023,666.0,23.0,115.0,230.0,155.0,108.0,35.0],[2024,686.0,29.0,144.0,238.0,144.0,95.0,36.0],[2025,678.0,29.0,144.0,236.0,134.0,93.0,41.0]],"hdr":{"lastModified":"Wed, 01 Jul 2026 12:58:35 GMT"}}},"ahs":{"2015":{"groups":{"sf_all":{"w":[495210,1594341,4852493,18445626,19188327,13301489,7047893,6941794,3579022],"n":37461},"sf_recent_buyers_existing":{"w":[23080,54794,232042,1538721,1813129,1239874,706894,691734,369516],"n":3271}}},"2017":{"groups":{"sf_all":{"w":[592227,1780759,5692871,21452727,21617615,14867086,8123805,7734621,3771357],"n":39669},"sf_recent_buyers_existing":{"w":[30597,68557,435150,2088796,2324415,1638295,944161,875815,439838],"n":4054}}},"2019":{"groups":{"sf_all":{"w":[593751,1514683,5601330,21706258,22211415,15587323,8485726,8089561,4056891],"n":37837},"sf_recent_buyers_existing":{"w":[24365,73602,422393,2209647,2446901,1844332,1042365,1019164,549284],"n":3944}}},"2021":{"groups":{"sf_all":{"w":[796464,1752207,5810628,22418319,22870748,15863920,8609482,8296787,4092345],"n":36591},"sf_recent_buyers_existing":{"w":[26451,91982,461854,2141511,2538902,1824985,1000942,1033654,501656],"n":3580}}},"2023":{"groups":{"sf_all":{"w":[761576,1765145,5876613,22584833,23505708,16732551,9168418,8738827,4328606],"n":32298},"sf_recent_buyers_existing":{"w":[8792,89333,328506,2033834,2244817,1615281,956675,936365,468379],"n":2688}}}},"ahsMissing":{"2025":"no directory: couldn't download https://www2.census.gov/programs-surveys/ahs/2025/: HTTP 404"},"realtor":{"months":[["2016-07",1928],["2016-08",1921],["2016-09",1920],["2016-10",1914],["2016-11",1904],["2016-12",1892],["2017-01",1886],["2017-02",1897],["2017-03",1919],["2017-04",1948],["2017-05",1968],["2017-06",1977],["2017-07",1976],["2017-08",1968],["2017-09",1960],["2017-10",1951],["2017-11",1942],["2017-12",1918],["2018-01",1910],["2018-02",1918],["2018-03",1941],["2018-04",1965],["2018-05",1981],["2018-06",1991],["2018-07",1985],["2018-08",1970],["2018-09",1954],["2018-10",1944],["2018-11",1930],["2018-12",1911],["2019-01",1901],["2019-02",1909],["2019-03",1938],["2019-04",1970],["2019-05",1987],["2019-06",1997],["2019-07",1991],["2019-08",1980],["2019-09",1967],["2019-10",1957],["2019-11",1942],["2019-12",1921],["2020-01",1912],["2020-02",1920],["2020-03",1941],["2020-04",1937],["2020-05",1956],["2020-06",1970],["2020-07",1964],["2020-08",1943],["2020-09",1909],["2020-10",1884],["2020-11",1854],["2020-12",1828],["2021-01",1805],["2021-02",1797],["2021-03",1800],["2021-04",1809],["2021-05",1824],["2021-06",1827],["2021-07",1827],["2021-08",1821],["2021-09",1813],["2021-10",1806],["2021-11",1799],["2021-12",1787],["2022-01",1776],["2022-02",1781],["2022-03",1794],["2022-04",1811],["2022-05",1852],["2022-06",1876],["2022-07",1879],["2022-08",1877],["2022-09",1873],["2022-10",1875],["2022-11",1866],["2022-12",1852],["2023-01",1849],["2023-02",1851],["2023-03",1865],["2023-04",1884],["2023-05",1902],["2023-06",1915],["2023-07",1914],["2023-08",1905],["2023-09",1891],["2023-10",1874],["2023-11",1857],["2023-12",1836],["2024-01",1823],["2024-02",1818],["2024-03",1825],["2024-04",1838],["2024-05",1855],["2024-06",1860],["2024-07",1860],["2024-08",1852],["2024-09",1842],["2024-10",1833],["2024-11",1820],["2024-12",1800],["2025-01",1791],["2025-02",1790],["2025-03",1800],["2025-04",1819],["2025-05",1840],["2025-06",1851],["2025-07",1852],["2025-08",1844],["2025-09",1839],["2025-10",1832],["2025-11",1818],["2025-12",1800],["2026-01",1787],["2026-02",1790],["2026-03",1800],["2026-04",1817],["2026-05",1830],["2026-06",1841],["2026-07",1841],["2026-08",1833],["2026-09",1825],["2026-10",1820],["2026-11",1805]],"hdr":{"lastModified":"Mon, 07 Dec 2026 19:11:22 GMT"}}};
+// __BUILTIN__ is replaced with Census's numbers when the script is shipped
+const BUILTIN = {"completed":{"rows":[[1999,1270,197,276,370,211,157,59],[2000,1242,178,268,363,208,158,66],[2001,1256,167,261,359,222,172,75],[2002,1325,172,283,375,240,180,76],[2003,1386,179,279,401,251,199,77],[2004,1532,186,311,433,291,219,92],[2005,1636,165,317,467,306,262,119],[2006,1654,164,312,452,326,263,137],[2007,1218,120,220,335,227,202,115],[2008,819,104,146,219,138,127,84],[2009,520,66,106,139,89,72,48],[2010,496,66,96,135,87,75,37],[2011,447,57,84,111,79,76,40],[2012,483,53,83,126,93,88,40],[2013,569,46,89,154,115,110,56],[2014,620,48,87,162,131,127,66],[2015,648,49,87,171,138,132,72],[2016,738,49,114,199,154,143,79],[2017,795,54,121,216,168,156,80],[2018,840,60,132,233,184,157,75],[2019,903,65,152,276,188,150,72],[2020,912,64,165,288,187,139,69],[2021,970,69,167,307,201,157,68],[2022,1022,72,165,325,222,161,78],[2023,999,87,177,304,196,155,80],[2024,1019,101,213,319,188,133,65],[2025,1005,107,209,302,182,135,70]],"med":[[1973,1525,1660],[1974,1560,1695],[1975,1535,1645],[1976,1590,1700],[1977,1610,1720],[1978,1655,1755],[1979,1645,1760],[1980,1595,1740],[1981,1550,1720],[1982,1520,1710],[1983,1565,1725],[1984,1605,1780],[1985,1605,1785],[1986,1660,1825],[1987,1755,1905],[1988,1810,1995],[1989,1850,2035],[1990,1905,2080],[1991,1890,2075],[1992,1920,2095],[1993,1945,2095],[1994,1940,2100],[1995,1920,2095],[1996,1950,2120],[1997,1975,2150],[1998,2000,2190],[1999,2028,2223],[2000,2057,2266],[2001,2103,2324],[2002,2114,2320],[2003,2137,2330],[2004,2140,2349],[2005,2227,2434],[2006,2248,2469],[2007,2277,2521],[2008,2215,2519],[2009,2135,2438],[2010,2169,2392],[2011,2233,2480],[2012,2306,2505],[2013,2384,2598],[2014,2453,2657],[2015,2467,2687],[2016,2422,2640],[2017,2426,2631],[2018,2386,2588],[2019,2301,2509],[2020,2261,2480],[2021,2273,2480],[2022,2299,2509],[2023,2233,2485],[2024,2146,2364],[2025,2142,2378]]},"sold":{"rows":[[1999,880,119,203,269,146,106,37],[2000,877,113,196,260,152,117,40],[2001,908,103,203,271,170,122,40],[2002,973,110,214,286,180,138,45],[2003,1086,118,235,323,203,153,53],[2004,1203,121,249,352,232,179,70],[2005,1283,116,260,365,255,201,85],[2006,1051,88,205,306,204,169,78],[2007,776,63,156,222,146,125,63],[2008,485,38,97,147,90,76,38],[2009,375,30,80,109,73,56,27],[2010,323,23,63,99,65,51,23],[2011,306,21,58,89,61,55,23],[2012,368,17,62,107,79,74,30],[2013,429,17,58,126,96,93,40],[2014,437,17,59,121,98,99,43],[2015,501,16,64,142,119,108,53],[2016,561,17,79,168,129,118,50],[2017,613,21,90,180,141,127,55],[2018,617,21,94,184,152,121,46],[2019,683,24,117,226,151,120,45],[2020,822,30,135,280,188,137,51],[2021,771,30,130,262,174,129,46],[2022,641,19,109,219,150,104,39],[2023,666,23,115,230,155,108,35],[2024,686,29,144,238,144,95,36],[2025,678,29,144,236,134,93,41]],"med":[[1978,1650,1750],[1979,1650,1760],[1980,1570,1700],[1981,1560,1710],[1982,1530,1690],[1983,1580,1740],[1984,1610,1790],[1985,1590,1760],[1986,1650,1810],[1987,1760,1900],[1988,1800,1960],[1989,1860,2000],[1990,1890,2050],[1991,1900,2050],[1992,1900,2060],[1993,1900,2060],[1994,1900,2050],[1995,1880,2050],[1996,1940,2090],[1997,1960,2140],[1998,2000,2170],[1999,2033,2221],[2000,2077,2265],[2001,2099,2282],[2002,2134,2301],[2003,2125,2315],[2004,2169,2366],[2005,2235,2414],[2006,2237,2456],[2007,2235,2479],[2008,2234,2473],[2009,2202,2422],[2010,2255,2457],[2011,2295,2494],[2012,2390,2585],[2013,2478,2662],[2014,2526,2707],[2015,2524,2724],[2016,2466,2650],[2017,2457,2645],[2018,2435,2602],[2019,2322,2518],[2020,2318,2502],[2021,2315,2492],[2022,2328,2503],[2023,2286,2470],[2024,2210,2404],[2025,2194,2409]]}};
+
+// the reader for Census's Excel files (plain browser JavaScript, run in a hidden web page)
+const CHARS_PARSE_JS = `// Reads Census's "Characteristics of New Housing" square-feet table (one old-style Excel file
+// per kind: homes completed, homes sold). Plain browser JavaScript, run in a hidden web page
+// with SheetJS; also run by the tests in node. No backslashes, backticks or dollar-brace: it
+// lives inside a template literal.
+function charsParse(XLSX, b64) {
+  var wb = XLSX.read(b64, { type: "base64" });
+  function rowsOf(name) { return XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: "" }); }
+  function yearOf(v) { var n = Number(v); return n >= 1900 && n <= 2100 && Math.floor(n) === n ? n : null; }
+  function numOf(v) { if (typeof v === "number") return v; var n = Number(String(v).split(",").join("").trim()); return String(v).trim() !== "" && isFinite(n) ? n : null; }
+  // 1) the counts by size: the first sheet, its "United States" block, one row per year:
+  //    year, total, under 1,400, 1,400-1,799, 1,800-2,399, 2,400-2,999, 3,000-3,999, 4,000+
+  var first = rowsOf(wb.SheetNames[0]), us = -1;
+  for (var i = 0; i < first.length && us < 0; i++) for (var c = 0; c < 3; c++) if (String(first[i][c]).trim().toLowerCase() === "united states") us = i;
+  if (us < 0) throw new Error("no United States block in the size table (sheet " + wb.SheetNames[0] + ")");
+  var rows = [];
+  for (var r = us + 1; r < first.length; r++) {
+    var row = first[r], y = yearOf(row[0]);
+    if (y === null) { if (rows.length) break; continue; }
+    var v = [];
+    for (var k = 1; k <= 7; k++) v.push(numOf(row[k]));
+    if (v.indexOf(null) >= 0) break;
+    var parts = v.slice(1), tot = 0;
+    parts.forEach(function (x) { tot += x; });
+    // a check that the columns are what they should be: the sizes add up to the total
+    if (Math.abs(tot - v[0]) > Math.max(4, 0.02 * v[0])) throw new Error("the size table changed: in " + y + " the size columns add to " + tot + ", not the total " + v[0]);
+    rows.push([y, v[0]].concat(parts));
+  }
+  if (!rows.length) throw new Error("no year rows in the size table");
+  // 2) the medians and averages: the first sheet named ...MedAvg..., columns year, U.S. median
+  //    (then the regions), U.S. average; found by the header words, not by position
+  var mname = null;
+  wb.SheetNames.forEach(function (n) { if (!mname && n.toLowerCase().indexOf("medavg") >= 0) mname = n; });
+  var med = [];
+  if (mname) {
+    var m = rowsOf(mname), mc = -1, ac = -1;
+    for (var h = 0; h < Math.min(12, m.length); h++) for (var c2 = 1; c2 < m[h].length; c2++) {
+      var t = String(m[h][c2]).toLowerCase();
+      if (mc < 0 && t.indexOf("median") >= 0) mc = c2;
+      else if (ac < 0 && t.indexOf("average") >= 0) ac = c2;
+    }
+    if (mc < 1) mc = 1;
+    for (var r2 = 0; r2 < m.length; r2++) {
+      var y2 = yearOf(m[r2][0]);
+      if (y2 === null) { if (med.length) break; continue; }
+      var a = numOf(m[r2][mc]), b = ac > 0 ? numOf(m[r2][ac]) : null;
+      if (a === null) break;
+      med.push([y2, a, b]);
+    }
+  }
+  return { sheet: wb.SheetNames[0], rows: rows, med: med, medSheet: mname };
+}
+`;
 
 function drawText(ctx, str, rect, font, hex, align) {
   ctx.setFont(font);
@@ -242,151 +294,104 @@ function newCanvas(W, H) {
   return ctx;
 }
 
-// ---------- Saved copy (shared by the widget and the app, newest wins) ----------
+// ---------- Saved copy (shared by the widget and the app) ----------
 function storePath() {
   const fm = FileManager.local();
   return fm.joinPath(fm.documentsDirectory(), STORE_FILE);
 }
 function readStore() {
   const fm = FileManager.local();
-  for (const p of [storePath(), storePath() + ".tmp"]) {
-    try {
-      if (fm.fileExists(p)) {
-        const s = JSON.parse(fm.readString(p));
-        if (s && s.raw && s.raw.built) return s;
-      }
-    } catch (e) {}
-  }
+  try {
+    const p = storePath();
+    if (fm.fileExists(p)) {
+      const s = JSON.parse(fm.readString(p));
+      if (s && s.data && s.data.completed && s.data.completed.rows) return s;
+    }
+  } catch (e) {}
   return null;
 }
 function writeStore(s) {
-  const fm = FileManager.local();
-  const p = storePath(), tmp = p + ".tmp";
-  try {
-    fm.writeString(tmp, JSON.stringify(s));
-    if (fm.fileExists(p)) fm.remove(p);
-    fm.move(tmp, p);
-  } catch (e) {
-    try { fm.writeString(p, JSON.stringify(s)); } catch (e2) {}
-  }
+  try { FileManager.local().writeString(storePath(), JSON.stringify(s)); } catch (e) {}
+}
+const lastYear = (d) => (d && d.rows && d.rows.length ? d.rows[d.rows.length - 1][0] : 0);
+// what's saved, or the built-in copy when it's newer
+function current() {
+  const s = readStore();
+  if (s && lastYear(s.data.completed) >= lastYear(BUILTIN.completed)) return s;
+  return { data: BUILTIN, lastModified: (s && s.lastModified) || {}, checked: s ? s.checked : 0, errors: s ? s.errors : null, builtIn: true };
 }
 
-// Bring the saved copy up to date: the summary on GitHub when it's newer than what's saved
-// (or built in). Never throws: without the internet it keeps what it has and says why.
-async function refresh(seconds, force) {
-  const saved = readStore();
-  let s = saved && saved.raw.built >= BUILTIN.built ? saved : { raw: BUILTIN, checked: saved ? saved.checked : 0 };
-  if (!force && Date.now() - (s.checked || 0) < CHECK_HOURS * 3600e3 && !s.fetchError) return s;
-  try {
-    const r = new Request(DATA_URL + "?t=" + Date.now());
-    r.timeoutInterval = seconds;
-    const j = await r.loadJSON();
-    if (!j || !j.built || !j.labels) throw new Error("GitHub's copy isn't a home-size summary");
-    if (j.built >= s.raw.built) s = { raw: j, checked: Date.now() };
-    else s = { ...s, checked: Date.now() };
-    delete s.fetchError;
-  } catch (e) {
-    s = { ...s, fetchError: String(e.message || e) };
+// ---------- Reading Census's files ----------
+async function parser() {
+  const wv = new WebView();
+  for (const src of SHEETJS) {
+    await wv.loadHTML(`<html><head><script src="${src}"></script></head><body><script>${CHARS_PARSE_JS}</script></body></html>`);
+    for (let i = 0; i < 40; i++) {
+      if ((await wv.evaluateJavaScript("typeof XLSX !== 'undefined' && typeof charsParse === 'function'").catch(() => false)) === true) return wv;
+      await sleep(250);
+    }
   }
+  throw new Error("couldn't load the spreadsheet reader (SheetJS) from cdnjs or jsDelivr");
+}
+// Looks at Census's two files and reads the ones that changed. Older numbers never replace
+// newer ones. Never throws: what went wrong is kept in s.errors.
+async function refresh(force) {
+  let s = current();
+  const ageDays = (Date.now() - (s.checked || 0)) / 864e5;
+  if (!force && ageDays < CHECK_DAYS) return s;
+  const errors = {}, data = { ...s.data }, lastModified = { ...(s.lastModified || {}) };
+  let wv = null;
+  for (const [kind, url] of Object.entries(CHARS_URLS)) {
+    try {
+      const r = new Request(url);
+      r.timeoutInterval = 30;
+      r.headers = { "User-Agent": "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1" };
+      const bytes = await r.load();
+      const st = r.response && r.response.statusCode;
+      if (st && st !== 200) throw new Error("census.gov answered HTTP " + st);
+      const lm = r.response && r.response.headers ? r.response.headers["Last-Modified"] || r.response.headers["last-modified"] : null;
+      if (lm && lm === lastModified[kind] && !s.builtIn) continue; // unchanged since we last read it
+      if (!wv) wv = await parser();
+      const out = await wv.evaluateJavaScript(`JSON.stringify((function () { try { return charsParse(XLSX, ${JSON.stringify(bytes.toBase64String())}); } catch (e) { return { err: String(e && e.message || e) }; } })())`);
+      const j = JSON.parse(out);
+      if (j.err) throw new Error(j.err);
+      if (lastYear(j) < lastYear(data[kind])) throw new Error(`Census's file ends in ${lastYear(j)}, before the saved ${lastYear(data[kind])}; kept the saved numbers`);
+      data[kind] = { rows: j.rows, med: j.med.length ? j.med : (data[kind] && data[kind].med) || [] };
+      if (lm) lastModified[kind] = lm;
+    } catch (e) {
+      errors[kind] = String(e.message || e);
+    }
+  }
+  s = { data, lastModified, checked: Date.now(), errors: Object.keys(errors).length ? errors : null };
   writeStore(s);
   return s;
 }
 async function refreshWithin(seconds, force) {
   let timer;
-  const deadline = new Promise((res) => { timer = Timer.schedule(seconds * 1000 + 500, false, () => res(null)); });
-  const r = await Promise.race([refresh(seconds, force), deadline]);
+  const deadline = new Promise((res) => { timer = Timer.schedule(seconds * 1000, false, () => res(null)); });
+  const r = await Promise.race([refresh(force), deadline]);
   try { timer.invalidate(); } catch (e) {}
-  if (r) return r;
-  const saved = readStore();
-  return saved && saved.raw.built >= BUILTIN.built ? { ...saved, fetchError: "took too long" } : { raw: BUILTIN, fetchError: "took too long" };
+  return r || { ...current(), errors: { census: "census.gov took too long" } };
 }
 
-// ---------- Shaping the summary into charts ----------
-const sumIdx = (a, idx) => idx.reduce((t, i) => t + (a[i] || 0), 0);
-function sharesOf(w, set) {
-  const tot = w.reduce((a, v) => a + v, 0);
-  return tot > 0 ? set.groups.map((g) => (100 * sumIdx(w, g)) / tot) : null;
-}
-// a median read off bucket counts (straight line inside the bucket it falls in)
-function medianOf(w, edges) {
-  const tot = w.reduce((a, v) => a + v, 0);
-  if (!(tot > 0)) return null;
-  let run = 0;
-  for (let i = 0; i < w.length; i++) {
-    if (run + w[i] >= tot / 2) return edges[i] + ((tot / 2 - run) / (w[i] || 1)) * (edges[i + 1] - edges[i]);
-    run += w[i];
-  }
-  return null;
-}
-function under(w, edges, cut) {
-  const tot = w.reduce((a, v) => a + v, 0);
-  if (!(tot > 0)) return null;
-  let u = 0;
-  for (let i = 0; i < w.length; i++) {
-    if (edges[i + 1] <= cut) u += w[i];
-    else if (edges[i] < cut) u += (w[i] * (cut - edges[i])) / (edges[i + 1] - edges[i]); // split the bucket the cut falls in
-  }
-  return (100 * u) / tot;
-}
-// one series: years, the 5 display shares, share under 2,000, the median, the sample size
-function series(key, name, set, edges, rows, approx2k) {
-  const out = { key, name, labels: set.labels, years: [], b: [], u2: [], med: [], n: [], approx2k: !!approx2k };
-  rows.sort((p, q) => p.t - q.t).forEach((r) => {
-    const b = sharesOf(r.w, set);
-    if (!b) return;
-    out.years.push(r.t); out.b.push(b.map((v) => Math.round(v * 10) / 10));
-    out.u2.push(Math.round(under(r.w, edges, 2000) * 10) / 10);
-    out.med.push(Math.round(medianOf(r.w, edges)));
-    out.n.push(r.n || null);
+// ---------- Shaping the numbers for the charts ----------
+// per kind: years, the six shares (%), the share under 1,800 and at 3,000+, the medians
+function shapeKind(d, name) {
+  const out = { name, years: [], b: [], small: [], large: [], total: [], medYears: [], med: [], avg: [] };
+  (d.rows || []).forEach((r) => {
+    const parts = r.slice(2, 8), tot = parts.reduce((a, v) => a + v, 0);
+    if (!(tot > 0)) return;
+    const b = parts.map((v) => Math.round((1000 * v) / tot) / 10);
+    out.years.push(r[0]); out.b.push(b); out.total.push(r[1]);
+    out.small.push(Math.round((1000 * (parts[0] + parts[1])) / tot) / 10);
+    out.large.push(Math.round((1000 * (parts[4] + parts[5])) / tot) / 10);
   });
+  (d.med || []).forEach((m) => { out.medYears.push(m[0]); out.med.push(m[1]); out.avg.push(m[2]); });
   return out;
 }
-function socRows(soc, key) {
-  const rows = [];
-  for (const [y, cats] of Object.entries((soc && soc[key]) || {})) {
-    const best = cats.best;
-    if (best && best.n >= 1500) rows.push({ t: +y, w: best.w, n: best.n });
-  }
-  return rows;
-}
-function shape(raw) {
-  const M = { built: raw.built, errors: raw.errors || {}, kept: raw.kept || [], newSets: [], ahs: null, rdc: null };
-  // new homes: the Census microdata when it's in (same buckets as existing homes), else the published table
-  const starts = series("starts", "Started", SET_A, FINE_EDGES, socRows(raw.soc, "starts"));
-  const comps = series("completed", "Completed", SET_A, FINE_EDGES, socRows(raw.soc, "completions"));
-  const chars = raw.chars || {};
-  const cRows = (k) => ((chars[k] && chars[k].rows) || []).map((r) => ({ t: r[0], w: r.slice(2, 8), n: null }));
-  const pubComp = series("pubCompleted", "Completed", SET_B, CHARS_EDGES, cRows("completed"), true);
-  const pubSold = series("sold", "Sold", SET_B, CHARS_EDGES, cRows("sold"), true);
-  // the microdata's last year can be a partial one (homes still being started): drop a last
-  // year with under half the homes of the year before
-  [starts, comps].forEach((s) => {
-    const k = s.years.length - 1;
-    if (k > 0 && s.n[k] < 0.5 * s.n[k - 1]) ["years", "b", "u2", "med", "n"].forEach((f) => s[f].pop());
-  });
-  if (starts.years.length) M.newSets.push(starts);
-  M.newSets.push(comps.years.length ? comps : pubComp);
-  if (pubSold.years.length) M.newSets.push(pubSold);
-  M.newSets = M.newSets.filter((s) => s.years.length);
-  M.pubLatest = pubComp.years.length ? pubComp.years[pubComp.years.length - 1] : null;
-  // existing homes: the American Housing Survey, every other year
-  const A = raw.ahs || {};
-  const yrs = Object.keys(A).map(Number).sort();
-  if (yrs.length) {
-    const grp = (g) => yrs.map((y) => { const d = A[y].groups && A[y].groups[g]; return d ? { t: y, w: d.w, n: d.n } : null; }).filter(Boolean);
-    M.ahs = {
-      sets: [series("stock", "All single-family", SET_A, FINE_EDGES, grp("sf_all")),
-             series("buyers", "Bought in last 2 yrs", SET_A, FINE_EDGES, grp("sf_recent_buyers_existing"))].filter((s) => s.years.length),
-      missing: raw.ahsMissing || {},
-    };
-  }
-  // listings: Realtor.com's median listing size, monthly
-  if (raw.realtor && raw.realtor.months && raw.realtor.months.length) {
-    M.rdc = { months: raw.realtor.months.map((m) => m[0]), med: raw.realtor.months.map((m) => m[1]), modified: raw.realtor.hdr && raw.realtor.hdr.lastModified };
-  }
-  M.charsModified = chars.completed && chars.completed.hdr ? chars.completed.hdr.lastModified : null;
-  M.sched = schedule(raw, M);
-  return M;
+function shape(s) {
+  const kinds = [shapeKind(s.data.completed, "Completed"), shapeKind(s.data.sold || {}, "Sold")].filter((k) => k.years.length);
+  return { kinds, sched: schedule(s, kinds), errors: s.errors || null, checked: s.checked || 0 };
 }
 
 // ---------- Release schedule ----------
@@ -396,90 +401,60 @@ function ct(ms, withTime) {
   if (withTime) { o.hour = "numeric"; o.minute = "2-digit"; }
   return new Date(ms).toLocaleString("en-US", o);
 }
-const MON = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const monL = (m) => MON[+m.slice(5) - 1] + " " + m.slice(0, 4);
-function schedule(raw, M) {
-  const now = Date.now(), rows = [];
-  const lastYear = (s) => (s && s.years.length ? s.years[s.years.length - 1] : null);
-  function row(name, latest, due, graceDays, why, every) {
-    const late = due != null && now > due + graceDays * DAY;
-    rows.push({ name, latest, next: due != null ? ct(due) : "n/a", late, lateBy: late ? Math.round((now - due) / DAY) : 0, due: due != null ? ct(due) : null, why: late ? why : "", every });
-  }
-  // Census posts each year's new-home files (microdata and tables) around June 1 of the next year
-  const nYear = Math.max(lastYear(M.newSets[0]) || 0, M.pubLatest || 0);
-  if (nYear) {
-    const err = raw.errors && (raw.errors.soc || raw.errors.chars);
-    row("Census new homes (Survey of Construction)", String(nYear), Date.UTC(nYear + 2, 5, 1, 17), 21,
-      err ? "the GitHub job couldn't read Census's files: " + err : "Census hasn't posted the " + (nYear + 1) + " files on its Characteristics of New Housing page yet", "yearly, about June 1");
-  }
-  // the American Housing Survey runs every other year; Census posts the files about the following September
-  const aYear = M.ahs ? Math.max(...M.ahs.sets.map(lastYear).filter(Boolean)) : null;
-  if (aYear) {
-    const miss = M.ahs.missing[String(aYear + 2)];
-    row("American Housing Survey (Census/HUD)", String(aYear), Date.UTC(aYear + 3, 8, 15, 17), 30,
-      "Census hasn't posted the " + (aYear + 2) + " survey's files" + (miss && /404|no directory/.test(miss) ? " (its " + (aYear + 2) + " folder isn't on census.gov yet)" : miss ? " (" + miss + ")" : ""), "every 2 years, about September");
-  }
-  if (M.rdc) {
-    const last = M.rdc.months[M.rdc.months.length - 1];
-    const mod = M.rdc.modified ? Date.parse(M.rdc.modified) : null;
-    // the next month posts about a month after this file did
-    row("Realtor.com listings", monL(last), mod ? mod + 31 * DAY : null, 6,
-      raw.errors && raw.errors.realtor ? "the GitHub job couldn't read Realtor.com's file: " + raw.errors.realtor : "Realtor.com hasn't posted " + monL(nextMonth(last)) + " yet", "monthly, early in the month");
-  }
-  const built = Date.parse(raw.built);
-  row("Home sizes job (GitHub)", ct(built, true), built + DAY, 1, "the daily GitHub job hasn't run since " + ct(built, true) + ": see the \"Home sizes\" issue on GitHub", "daily");
-  return rows;
-}
-function nextMonth(m) {
-  let y = +m.slice(0, 4), k = +m.slice(5) + 1;
-  if (k > 12) { k = 1; y++; }
-  return y + "-" + String(k).padStart(2, "0");
+function schedule(s, kinds) {
+  const y = Math.max(...kinds.map((k) => k.years[k.years.length - 1]));
+  // Census posts a year's numbers around June 1 of the next year
+  const due = Date.UTC(y + 2, 5, 1, 17), late = Date.now() > due + 21 * DAY;
+  const err = s.errors ? Object.values(s.errors)[0] : null;
+  return [{
+    name: "Census: Characteristics of New Housing",
+    latest: String(y),
+    next: ct(due),
+    every: "yearly, about June 1",
+    late, lateBy: late ? Math.round((Date.now() - due) / DAY) : 0, due: ct(due),
+    why: err ? "the phone couldn't read Census's file: " + err : "Census hasn't posted the " + (y + 1) + " numbers on its Characteristics of New Housing page yet",
+    checked: s.checked ? "last looked " + ct(s.checked, true) : "not looked yet: built-in numbers",
+    err: !late && err ? "Last look failed: " + err : "",
+  }];
 }
 
 // ---------- Widget face ----------
-function smallImage(s, M) {
+function smallImage(M) {
   const W = 170, ctx = newCanvas(W, W);
-  drawText(ctx, "Home Size", new Rect(12, 10, 100, 17), Font.semiboldSystemFont(13), "#FFFFFF", "left");
+  const k = M.kinds[0];
+  drawText(ctx, "New Home Size", new Rect(12, 10, 120, 17), Font.semiboldSystemFont(13), "#FFFFFF", "left");
+  if (!k) { drawText(ctx, "No data yet", new Rect(12, 70, 146, 17), Font.mediumSystemFont(12), GRAY, "left"); return ctx.getImage(); }
   const late = M.sched.some((r) => r.late);
-  const corner = s.fetchError && !s.raw.built ? { t: "cached", hex: AMBER } : late ? { t: "late", hex: AMBER } : null;
-  if (corner) drawText(ctx, corner.t, new Rect(W - 72, 12, 60, 14), Font.semiboldSystemFont(10), corner.hex, "right");
-  const nw = M.newSets[0], ex = M.ahs && M.ahs.sets[0];
-  if (!nw) {
-    drawText(ctx, "No data yet", new Rect(12, 70, 146, 17), Font.mediumSystemFont(12), GRAY, "left");
-    return ctx.getImage();
+  drawText(ctx, late ? "late" : "’" + String(k.years[k.years.length - 1]).slice(2), new Rect(W - 52, 12, 40, 14), Font.semiboldSystemFont(10), late ? AMBER : GRAY, "right");
+  // the median, completed homes, and its change over 10 years
+  const n = k.med.length, m = k.med[n - 1], ago = k.medYears.indexOf(k.medYears[n - 1] - 10);
+  drawText(ctx, "Median, completed", new Rect(12, 31, 90, 12), Font.mediumSystemFont(9.5), GRAY, "left");
+  drawText(ctx, m.toLocaleString("en-US"), new Rect(12, 41, 90, 30), Font.boldSystemFont(26), COMPC, "left");
+  drawText(ctx, "sq ft", new Rect(12 + 14.5 * String(m.toLocaleString("en-US")).length + 4, 52, 40, 16), Font.mediumSystemFont(11), GRAY, "left");
+  if (ago >= 0) {
+    const d = m - k.med[ago];
+    drawText(ctx, (d > 0 ? "+" : d < 0 ? "−" : "") + Math.abs(d).toLocaleString("en-US") + " vs ’" + String(k.medYears[ago]).slice(2), new Rect(W - 82, 31, 70, 12), Font.semiboldSystemFont(9.5), GRAY, "right");
   }
-  // share under 2,000 sq ft: new homes (yearly line) and existing homes (survey years)
-  const x0 = 12, x1 = 158, y0 = 34, y1 = 104;
-  const yA = nw.years[0], yB = Math.max(nw.years[nw.years.length - 1], ex ? ex.years[ex.years.length - 1] : 0);
-  const vals = nw.u2.concat(ex ? ex.u2 : []);
-  let lo = Math.floor(Math.min(...vals) / 10) * 10, hi = Math.ceil(Math.max(...vals) / 10) * 10;
-  if (hi - lo < 20) hi = lo + 20;
-  const X = (t) => x0 + ((t - yA) / Math.max(1, yB - yA)) * (x1 - x0);
-  const Y = (v) => y1 - ((v - lo) / (hi - lo)) * (y1 - y0);
-  ctx.setStrokeColor(new Color("#3A3A3C")); ctx.setLineWidth(0.6);
-  for (let v = lo; v <= hi; v += 10) { const p = new Path(); p.move(new Point(x0, Y(v))); p.addLine(new Point(x1, Y(v))); ctx.addPath(p); ctx.strokePath(); }
-  function poly(xs, ys, hex, w) {
-    const p = new Path();
-    xs.forEach((t, i) => { const pt = new Point(X(t), Y(ys[i])); if (i) p.addLine(pt); else p.move(pt); });
-    ctx.addPath(p); ctx.setStrokeColor(new Color(hex)); ctx.setLineWidth(w); ctx.strokePath();
-  }
-  poly(nw.years, nw.u2, NEWC, 2);
-  if (ex) {
-    poly(ex.years, ex.u2, EXC, 2);
-    ctx.setFillColor(new Color(EXC));
-    ex.years.forEach((t, i) => ctx.fillEllipse(new Rect(X(t) - 2.5, Y(ex.u2[i]) - 2.5, 5, 5)));
-  }
-  drawText(ctx, "’" + String(yA).slice(2), new Rect(12, 106, 40, 12), Font.systemFont(9), GRAY, "left");
-  drawText(ctx, "’" + String(yB).slice(2), new Rect(118, 106, 40, 12), Font.systemFont(9), GRAY, "right");
-  drawText(ctx, "under 2,000 sq ft", new Rect(44, 106, 82, 12), Font.systemFont(9), GRAY, "center");
-  const cols = [
-    { label: "New " + nw.name.toLowerCase() + " ’" + String(nw.years[nw.years.length - 1]).slice(2), v: nw.u2[nw.u2.length - 1], hex: NEWC, x: 12 },
-    ex ? { label: "Existing ’" + String(ex.years[ex.years.length - 1]).slice(2), v: ex.u2[ex.u2.length - 1], hex: EXC, x: 92 } : null,
-  ].filter(Boolean);
-  for (const c of cols) {
-    drawText(ctx, c.label, new Rect(c.x, 122, 76, 12), Font.mediumSystemFont(9.5), GRAY, "left");
-    drawText(ctx, (nw.approx2k && c.hex === NEWC ? "≈" : "") + Math.round(c.v) + "%", new Rect(c.x, 134, 70, 24), Font.boldSystemFont(20), c.hex, "left");
-  }
+  // the median since 1999
+  const i0 = Math.max(0, k.medYears.indexOf(1999)), xs = k.medYears.slice(i0), ys = k.med.slice(i0);
+  const lo = Math.min(...ys), hi = Math.max(...ys), x0 = 12, x1 = 158, y0 = 78, y1 = 112;
+  const X = (i) => x0 + (i / Math.max(1, xs.length - 1)) * (x1 - x0), Y = (v) => y1 - ((v - lo) / Math.max(1, hi - lo)) * (y1 - y0);
+  const p = new Path();
+  ys.forEach((v, i) => { const pt = new Point(X(i), Y(v)); if (i) p.addLine(pt); else p.move(pt); });
+  ctx.addPath(p); ctx.setStrokeColor(new Color(COMPC)); ctx.setLineWidth(2); ctx.strokePath();
+  ctx.setFillColor(new Color(COMPC)); ctx.fillEllipse(new Rect(X(ys.length - 1) - 2.5, Y(ys[ys.length - 1]) - 2.5, 5, 5));
+  drawText(ctx, "’" + String(xs[0]).slice(2), new Rect(12, 114, 30, 11), Font.systemFont(8.5), GRAY, "left");
+  // the latest year by size: one bar in Census's six buckets
+  const b = k.b[k.b.length - 1];
+  let x = 12;
+  b.forEach((v, j) => {
+    const w = (146 * v) / 100;
+    ctx.setFillColor(new Color(BUCKET_HEX[j])); ctx.fillRect(new Rect(x, 128, Math.max(0, w - (j < 5 ? 1 : 0)), 9));
+    x += w;
+  });
+  const sm = k.small[k.small.length - 1], lg = k.large[k.large.length - 1];
+  drawText(ctx, "<1,800: " + Math.round(sm) + "%", new Rect(12, 141, 80, 14), Font.semiboldSystemFont(10.5), BUCKET_HEX[0], "left");
+  drawText(ctx, "3,000+: " + Math.round(lg) + "%", new Rect(84, 141, 74, 14), Font.semiboldSystemFont(10.5), BUCKET_HEX[5], "right");
   return ctx.getImage();
 }
 function finishWidget(img) {
@@ -487,7 +462,7 @@ function finishWidget(img) {
   w.backgroundImage = updRing(img);
   w.addSpacer();
   w.url = URLScheme.forRunningScript();
-  w.refreshAfterDate = new Date(Date.now() + 6 * 3600 * 1000);
+  w.refreshAfterDate = new Date(Date.now() + 12 * 3600 * 1000);
   return w;
 }
 function errorWidget(msg) {
@@ -496,7 +471,7 @@ function errorWidget(msg) {
   g.colors = [new Color("#2C2C2E"), new Color("#1C1C1E")];
   g.locations = [0, 1];
   w.backgroundGradient = g;
-  const t = w.addText("Home Size");
+  const t = w.addText("New Home Size");
   t.font = Font.semiboldSystemFont(13);
   t.textColor = new Color("#FFFFFF");
   w.addSpacer(4);
@@ -930,12 +905,11 @@ const PAGE_HTML = `<!DOCTYPE html>
   .ro { font-size:14px; font-weight:600; min-height:20px; margin-bottom:4px; font-variant-numeric:tabular-nums; }
   .ro span { color:var(--gray); font-weight:500; }
   svg.chart { display:block; width:100%; height:250px; }
-  svg.chart.short { height:180px; }
+  svg.chart.short { height:190px; }
   .wrap { position:relative; }
   .touch { position:absolute; left:0; top:0; right:0; bottom:0; touch-action:pan-y; }
   .note { color:var(--gray); font-size:10.5px; line-height:1.45; margin-top:22px; }
-  .regions { display:flex; gap:6px; overflow-x:auto; margin:10px 0 2px; scrollbar-width:none; }
-  .regions::-webkit-scrollbar { display:none; }
+  .regions { display:flex; gap:6px; margin:10px 0 2px; }
   .regions button { flex:none; border:0; border-radius:14px; padding:6px 12px; background:#2C2C2E; color:#FFFFFF; font:inherit; font-size:13px; font-weight:600; }
   .regions button.on { background:#FFFFFF; color:#000000; }
   .bk { display:grid; grid-template-columns:1fr auto 96px; gap:0 10px; font-size:13.5px; padding:5px 0;
@@ -946,19 +920,18 @@ const PAGE_HTML = `<!DOCTYPE html>
   .bk span.c { color:var(--gray); text-align:right; font-size:12.5px; }
   .legend { display:flex; gap:14px; flex-wrap:wrap; font-size:12.5px; font-weight:600; margin-top:8px; align-items:center; }
   .legend i { display:inline-block; width:14px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
-  .legend i.dash { background:none !important; border-top:2px dashed; height:0; }
   .sched { margin-top:14px; border-top:1px solid var(--rule); }
   .sr { padding:7px 0; border-bottom:1px solid var(--rule); font-size:12.5px; line-height:1.4; }
   .sr b { display:block; font-size:13px; }
   .sr span { color:var(--gray); }
-  .sr.late b, .sr .late { color:#FF9F0A; }
+  .sr.late b { color:#FF9F0A; }
   .sr .why { display:block; color:#FF9F0A; font-style:italic; }
   .schedHead { display:flex; justify-content:space-between; color:var(--gray); font-size:11px; font-weight:700; text-transform:uppercase; letter-spacing:0.4px; margin-top:16px; }
 </style>
 </head>
 <body>
-<div class="ticker">Home Size</div>
-<div class="name">New vs existing homes by square feet · Census, HUD, Realtor.com</div>
+<div class="ticker">New Home Size</div>
+<div class="name">New single-family homes by square feet · U.S. Census Bureau</div>
 <div class="hint" id="progress"></div>
 <div class="hint loading" id="loading">Loading…</div>
 <div class="hint err" id="err" style="display:none"></div>
@@ -966,78 +939,64 @@ const PAGE_HTML = `<!DOCTYPE html>
   <div><div class="schedHead"><span>Release schedule</span><span>latest · next update (Central)</span></div><div class="sched" id="sched"></div></div>
   <div>
     <div class="h2">New homes by size</div>
-    <div class="regions" id="newPick"></div>
+    <div class="regions" id="pick"></div>
     <div class="ro" id="ro1"></div>
     <div class="wrap"><svg class="chart" id="c1"></svg><div class="touch" id="t1"></div></div>
     <div id="bk1" style="margin-top:8px"></div>
   </div>
   <div>
-    <div class="h2">Existing homes by size</div>
-    <div class="regions" id="exPick"></div>
+    <div class="h2">Median size, completed vs sold</div>
     <div class="ro" id="ro2"></div>
-    <div class="wrap"><svg class="chart" id="c2"></svg><div class="touch" id="t2"></div></div>
-    <div id="bk2" style="margin-top:8px"></div>
+    <div class="wrap"><svg class="chart short" id="c2"></svg><div class="touch" id="t2"></div></div>
+    <div class="legend" id="lg2"></div>
   </div>
   <div>
-    <div class="h2">Median size of homes listed for sale</div>
+    <div class="h2">Small vs large</div>
     <div class="ro" id="ro3"></div>
     <div class="wrap"><svg class="chart short" id="c3"></svg><div class="touch" id="t3"></div></div>
-  </div>
-  <div>
-    <div class="h2">New vs existing: share under 2,000 sq ft</div>
-    <div class="ro" id="ro4"></div>
-    <div class="wrap"><svg class="chart short" id="c4"></svg><div class="touch" id="t4"></div></div>
-    <div class="legend" id="lg4"></div>
-  </div>
-  <div>
-    <div class="h2">New vs existing: median size</div>
-    <div class="ro" id="ro5"></div>
-    <div class="wrap"><svg class="chart short" id="c5"></svg><div class="touch" id="t5"></div></div>
-    <div class="legend" id="lg5"></div>
+    <div class="legend" id="lg3"></div>
   </div>
   <div class="hint">Hold and slide on a chart to read a year</div>
 </div>
 <div class="note" id="note"></div>
 <script>
 var D = __DATA__;
-var COLORS = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#B456C6"];
-var NEWC = "#FFD60A", EXC = "#64A8FF", EXB = "#BF5AF2", LSTC = "#30D5C8", SOLDC = "#FF9F0A";
-var state = { nw: 0, ex: 0, cur: {} };
-var MONTHS = ["Jan","Feb","Mar","Apr","May","Jun","Jul","Aug","Sep","Oct","Nov","Dec"];
+var COLORS = ["#4FA3E0", "#3F9A4F", "#E5C04E", "#E58A4E", "#D2554F", "#B456C6"];
+var LABELS = ["Under 1,400", "1,400–1,799", "1,800–2,399", "2,400–2,999", "3,000–3,999", "4,000+"];
+var COMPC = "#FFD60A", SOLDC = "#64A8FF";
+var state = { k: 0, cur: {} };
 
 function el(id) { return document.getElementById(id); }
 function esc(s) { return String(s).split("&").join("&amp;").split("<").join("&lt;").split(">").join("&gt;").split('"').join("&quot;"); }
-function NW() { return D.newSets[state.nw] || D.newSets[0]; }
-function EX() { return D.ahs ? D.ahs.sets[state.ex] || D.ahs.sets[0] : null; }
+function K() { return D.kinds[state.k] || D.kinds[0]; }
 function sum(a, k0, k1) { var t = 0; for (var k = k0; k < k1; k++) t += a[k]; return t; }
 function pct(v) { return (Math.round(v * 10) / 10).toFixed(1) + "%"; }
 function p0(v) { return Math.round(v) + "%"; }
 function sq(v) { return Math.round(v).toLocaleString("en-US"); }
-function signed(v, unit) { var r = Math.round(v); return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r) + (unit || ""); }
+function signed(v, unit) { var r = Math.round(v); return (r > 0 ? "+" : r < 0 ? "−" : "") + Math.abs(r).toLocaleString("en-US") + (unit || ""); }
 function niceStep(range, n) { var raw = range / (n || 5), p = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10)), f = raw / p; return (f < 1.5 ? 1 : f < 3.5 ? 2 : f < 7.5 ? 5 : 10) * p; }
-function mT(m) { return +m.slice(0, 4) + (+m.slice(5) - 0.5) / 12; }
-function mL(m) { return MONTHS[+m.slice(5) - 1] + " " + m.slice(0, 4); }
-function aOf(s) { return s && s.approx2k ? "≈" : ""; }
+function range(vals, step) {
+  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+  var st = step || niceStep((hi - lo) || 1, 4);
+  lo = Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi <= lo) hi = lo + st;
+  return { lo: lo, hi: hi, st: st };
+}
 
-// A chart frame on a year axis (x in years, fractions allowed), y from lo to hi
-var RPAD = 70;
-function frame(svg, x0, x1, lo, hi, st, fmt, ticks) {
+// A chart frame on a year axis, y from lo to hi
+function frame(svg, x0, x1, lo, hi, st, fmt) {
   var r = svg.getBoundingClientRect(), w = Math.max(240, r.width), h = Math.max(120, r.height);
-  var L = 44, R = w - RPAD, T = 8, B = h - 22;
-  var F = { X: function (t) { return L + (x1 > x0 ? (t - x0) / (x1 - x0) : 0.5) * (R - L); }, Y: function (v) { return B - (v - lo) / (hi - lo) * (B - T); }, L: L, R: R, T: T, B: B, h: h, x0: x0, x1: x1 };
+  var L = 44, R = w - 62, T = 8, B = h - 22;
+  var F = { X: function (t) { return L + (x1 > x0 ? (t - x0) / (x1 - x0) : 0.5) * (R - L); }, Y: function (v) { return B - (v - lo) / (hi - lo) * (B - T); }, L: L, R: R, T: T, B: B, x0: x0, x1: x1 };
   svg.__geo = F;
   var s = "";
   for (var v = lo; v <= hi + st / 2; v += st) {
     s += '<line x1="' + L + '" x2="' + R + '" y1="' + F.Y(v) + '" y2="' + F.Y(v) + '" stroke="#3A3A3C" stroke-width="0.6"/>';
     s += '<text x="' + (L - 6) + '" y="' + (F.Y(v) + 3.5) + '" fill="#98989F" font-size="10" text-anchor="end">' + fmt(v) + '</text>';
   }
-  var span = x1 - x0, every = span > 20 ? 5 : span > 10 ? 2 : 1, lastX = -99;
+  var span = x1 - x0, every = span > 30 ? 10 : span > 12 ? 5 : 2;
   for (var y = Math.ceil(x0); y <= Math.floor(x1); y++) {
-    if (ticks ? ticks.indexOf(y) < 0 : y % every) continue;
-    var x = F.X(y);
-    if (x - lastX < 28) continue;
-    s += '<text x="' + x.toFixed(1) + '" y="' + (h - 6) + '" fill="#98989F" font-size="10" text-anchor="middle">' + (span > 12 ? "’" + String(y).slice(2) : y) + '</text>';
-    lastX = x;
+    if (y % every) continue;
+    s += '<text x="' + F.X(y).toFixed(1) + '" y="' + (h - 6) + '" fill="#98989F" font-size="10" text-anchor="middle">' + y + '</text>';
   }
   F.head = s;
   return F;
@@ -1048,10 +1007,7 @@ function sideLabels(F, items) {
   var over = items.length ? items[items.length - 1].y - (F.B - 2) : 0;
   if (over > 0) items.forEach(function (it) { it.y -= over; });
   for (var k2 = items.length - 2; k2 >= 0; k2--) if (items[k2 + 1].y - items[k2].y < 14) items[k2].y = items[k2 + 1].y - 14;
-  return items.map(function (it) {
-    return '<text x="' + (F.R + 7) + '" y="' + (it.y + 4).toFixed(1) + '" font-size="11.5" fill="' + it.c + '"><tspan font-weight="700">' + it.v + '</tspan>' +
-      (it.t ? '<tspan dx="4" font-size="10.5" fill-opacity="0.85">' + it.t + '</tspan>' : '') + '</text>';
-  }).join("");
+  return items.map(function (it) { return '<text x="' + (F.R + 7) + '" y="' + (it.y + 4).toFixed(1) + '" font-size="11.5" font-weight="700" fill="' + it.c + '">' + it.v + '</text>'; }).join("");
 }
 function cursorAt(F, t) {
   if (t == null) return "";
@@ -1063,12 +1019,7 @@ function path(F, xs, ys, color, width, dash) {
   for (var i = 0; i < xs.length; i++) if (ys[i] != null) d += (d ? "L" : "M") + F.X(xs[i]).toFixed(1) + "," + F.Y(ys[i]).toFixed(1);
   return '<path d="' + d + '" fill="none" stroke="' + color + '" stroke-width="' + width + '"' + (dash ? ' stroke-dasharray="' + dash + '"' : '') + ' stroke-linejoin="round" stroke-linecap="round"/>';
 }
-function dots(F, xs, ys, color, r) {
-  var s = "";
-  for (var i = 0; i < xs.length; i++) if (ys[i] != null) s += '<circle cx="' + F.X(xs[i]).toFixed(1) + '" cy="' + F.Y(ys[i]).toFixed(1) + '" r="' + r + '" fill="' + color + '"/>';
-  return s;
-}
-// the point being read on a chart: under the finger, else the newest
+// the year being read on a chart: under the finger, else the newest
 function pick(id, xs) {
   var t = state.cur[id];
   if (t == null || !xs.length) return xs.length - 1;
@@ -1076,124 +1027,70 @@ function pick(id, xs) {
   for (var i = 1; i < xs.length; i++) if (Math.abs(xs[i] - t) < Math.abs(xs[best] - t)) best = i;
   return best;
 }
-function range(vals, step, floor0) {
-  var lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
-  var st = step || niceStep((hi - lo) || 1, 4);
-  lo = floor0 ? 0 : Math.floor(lo / st) * st; hi = Math.ceil(hi / st) * st; if (hi <= lo) hi = lo + st;
-  return { lo: lo, hi: hi, st: st };
-}
 
-// 1. New homes: stacked shares by year
-function drawNew() {
-  var s = NW(), svg = el("c1");
-  var F = frame(svg, s.years[0], s.years[s.years.length - 1], 0, 100, 20, function (v) { return v + "%"; }), out = F.head;
-  for (var k = 4; k >= 0; k--) {
+// 1. New homes by size: stacked shares by year
+function drawSizes() {
+  var s = K(), svg = el("c1"), n = s.years.length;
+  var F = frame(svg, s.years[0], s.years[n - 1], 0, 100, 20, function (v) { return v + "%"; }), out = F.head;
+  for (var k = 5; k >= 0; k--) {
     var d = "";
-    for (var i = 0; i < s.years.length; i++) d += (i ? "L" : "M") + F.X(s.years[i]).toFixed(1) + "," + F.Y(Math.min(100, sum(s.b[i], 0, k + 1))).toFixed(1);
-    for (var j = s.years.length - 1; j >= 0; j--) d += "L" + F.X(s.years[j]).toFixed(1) + "," + F.Y(sum(s.b[j], 0, k)).toFixed(1);
+    for (var i = 0; i < n; i++) d += (i ? "L" : "M") + F.X(s.years[i]).toFixed(1) + "," + F.Y(Math.min(100, sum(s.b[i], 0, k + 1))).toFixed(1);
+    for (var j = n - 1; j >= 0; j--) d += "L" + F.X(s.years[j]).toFixed(1) + "," + F.Y(sum(s.b[j], 0, k)).toFixed(1);
     out += '<path d="' + d + 'Z" fill="' + COLORS[k] + '"/>';
   }
   var i0 = pick("c1", s.years), b = s.b[i0], items = [];
-  for (var k2 = 0; k2 < 5; k2++) items.push({ y: F.Y(sum(b, 0, k2) + b[k2] / 2), v: p0(b[k2]), t: "", c: COLORS[k2] });
+  for (var k2 = 0; k2 < 6; k2++) items.push({ y: F.Y(sum(b, 0, k2) + b[k2] / 2), v: p0(b[k2]), c: COLORS[k2] });
   svg.innerHTML = out + cursorAt(F, state.cur.c1 != null ? s.years[i0] : null) + sideLabels(F, items);
   var back = s.years.indexOf(s.years[i0] - 10);
-  el("ro1").innerHTML = esc(s.name) + " in " + s.years[i0] + " <span>· " + aOf(s) + p0(s.u2[i0]) + " under 2,000 sq ft · median " + aOf({ approx2k: true }) + sq(s.med[i0]) + " sq ft</span>";
-  el("bk1").innerHTML = rows(s.labels, b, back >= 0 ? s.b[back] : null, back >= 0 ? " pts vs " + s.years[back] : "");
-}
-function rows(labels, b, was, vs) {
+  el("ro1").innerHTML = "Homes " + esc(s.name.toLowerCase()) + " in " + s.years[i0] + " <span>· " + sq(s.total[i0] * 1000) + " homes</span>";
   var h = "";
-  for (var k = 4; k >= 0; k--) h += '<div class="bk"><span><i style="background:' + COLORS[k] + '"></i>' + esc(labels[k]) + ' sq ft</span><b>' + pct(b[k]) + '</b><span class="c">' + (was ? signed(b[k] - was[k], vs) : "") + '</span></div>';
-  return h;
+  for (var k3 = 5; k3 >= 0; k3--) h += '<div class="bk"><span><i style="background:' + COLORS[k3] + '"></i>' + LABELS[k3] + ' sq ft</span><b>' + pct(b[k3]) + '</b><span class="c">' + (back >= 0 ? signed(b[k3] - s.b[back][k3], " pts vs " + s.years[back]) : "") + '</span></div>';
+  el("bk1").innerHTML = h;
 }
-// 2. Existing homes: stacked bars at each survey year
-function drawEx() {
-  var s = EX(), svg = el("c2");
-  if (!s) { svg.innerHTML = ""; el("ro2").textContent = "No American Housing Survey data yet"; el("bk2").innerHTML = ""; return; }
-  var F = frame(svg, s.years[0] - 1, s.years[s.years.length - 1] + 1, 0, 100, 20, function (v) { return v + "%"; }, s.years), out = F.head;
-  var bw = Math.min(34, (F.R - F.L) / (s.years.length + 1) * 0.6);
-  var i0 = pick("c2", s.years);
-  for (var i = 0; i < s.years.length; i++) {
-    var x = F.X(s.years[i]) - bw / 2;
-    for (var k = 0; k < 5; k++) {
-      var y1 = F.Y(sum(s.b[i], 0, k + 1)), y0 = F.Y(sum(s.b[i], 0, k));
-      out += '<rect x="' + x.toFixed(1) + '" y="' + y1.toFixed(1) + '" width="' + bw.toFixed(1) + '" height="' + Math.max(0, y0 - y1).toFixed(1) + '" fill="' + COLORS[k] + '"' + (i === i0 ? '' : ' fill-opacity="0.75"') + '/>';
-    }
-  }
-  var b = s.b[i0], items = [];
-  for (var k2 = 0; k2 < 5; k2++) items.push({ y: F.Y(sum(b, 0, k2) + b[k2] / 2), v: p0(b[k2]), t: "", c: COLORS[k2] });
-  svg.innerHTML = out + sideLabels(F, items);
-  el("ro2").innerHTML = esc(s.name) + " in " + s.years[i0] + " <span>· " + p0(s.u2[i0]) + " under 2,000 sq ft · median ≈" + sq(s.med[i0]) + " sq ft · " + (s.n[i0] || 0).toLocaleString("en-US") + " homes in the sample</span>";
-  el("bk2").innerHTML = rows(s.labels, b, i0 > 0 ? s.b[0] : null, i0 > 0 ? " pts vs " + s.years[0] : "");
-}
-// 3. Listings: Realtor.com's median listing size
-function drawRdc() {
-  var svg = el("c3");
-  if (!D.rdc) { svg.innerHTML = ""; el("ro3").textContent = "No Realtor.com data yet"; return; }
-  var xs = D.rdc.months.map(mT), ys = D.rdc.med, R = range(ys, 50);
-  var F = frame(svg, xs[0], xs[xs.length - 1], R.lo, R.hi, R.st, function (v) { return sq(v); });
-  var i0 = pick("c3", xs);
-  svg.innerHTML = F.head + path(F, xs, ys, LSTC, 2.2) + cursorAt(F, state.cur.c3 != null ? xs[i0] : null) + sideLabels(F, [{ y: F.Y(ys[i0]), v: sq(ys[i0]), t: "sq ft", c: LSTC }]);
-  var ya = i0 >= 12 ? ys[i0 - 12] : null;
-  el("ro3").innerHTML = mL(D.rdc.months[i0]) + ": " + sq(ys[i0]) + " sq ft <span>" + (ya != null ? "· " + signed(ys[i0] - ya, " sq ft y/y") : "") + " · all listings, new and existing</span>";
-}
-// 4 and 5. The overlays: every series on one year axis
-function overlay(id, field, fmt, step, title) {
-  var svg = el(id), lines = [], x0 = 1e9, x1 = -1e9, vals = [];
-  D.newSets.forEach(function (s, k) {
-    var c = s.key === "sold" ? SOLDC : k === state.nw ? NEWC : "#B38600";
-    if (s.key !== "sold" && k !== state.nw && D.newSets.length > 2) return;
-    lines.push({ name: "New: " + s.name.toLowerCase() + (s.approx2k && field === "u2" ? " (≈)" : ""), xs: s.years, ys: s[field], c: c, w: 2.2, dash: s.approx2k ? "4 3" : null, dot: false });
-  });
-  if (D.ahs) D.ahs.sets.forEach(function (s, k) { lines.push({ name: "Existing: " + s.name.toLowerCase(), xs: s.years, ys: s[field], c: k ? EXB : EXC, w: 2, dash: null, dot: true }); });
-  if (field === "med" && D.rdc) lines.push({ name: "Listed for sale (Realtor.com)", xs: D.rdc.months.map(mT), ys: D.rdc.med, c: LSTC, w: 1.8, dash: null, dot: false });
-  lines.forEach(function (l) { x0 = Math.min(x0, l.xs[0]); x1 = Math.max(x1, l.xs[l.xs.length - 1]); l.ys.forEach(function (v) { if (v != null) vals.push(v); }); });
-  if (!lines.length) { svg.innerHTML = ""; return; }
-  var R = range(vals, step), F = frame(svg, Math.floor(x0), Math.ceil(x1), R.lo, R.hi, R.st, fmt), out = F.head, items = [];
-  var t = state.cur[id];
+// 2. Census's medians: completed vs sold, every year Census has
+function drawMedians() {
+  var svg = el("c2"), lines = [], vals = [], x0 = 1e9, x1 = -1e9;
+  D.kinds.forEach(function (s, k) { if (s.med.length) lines.push({ name: "Median, " + s.name.toLowerCase(), xs: s.medYears, ys: s.med, c: k ? SOLDC : COMPC }); });
+  if (!lines.length) { svg.innerHTML = ""; el("ro2").textContent = "Census's medians didn't come through"; return; }
+  lines.forEach(function (l) { x0 = Math.min(x0, l.xs[0]); x1 = Math.max(x1, l.xs[l.xs.length - 1]); vals = vals.concat(l.ys); });
+  var R = range(vals, 200), F = frame(svg, x0, x1, R.lo, R.hi, R.st, sq), out = F.head, items = [], t = state.cur.c2, parts = [];
   lines.forEach(function (l) {
-    out += path(F, l.xs, l.ys, l.c, l.w, l.dash) + (l.dot ? dots(F, l.xs, l.ys, l.c, 3) : "");
-    var i = pick(id, l.xs);
-    if (t != null && Math.abs(l.xs[i] - t) > 1.6) return;
-    items.push({ y: F.Y(l.ys[i]), v: fmt(l.ys[i]), t: "’" + String(Math.floor(l.xs[i])).slice(2), c: l.c });
+    out += path(F, l.xs, l.ys, l.c, 2.2);
+    var i = pick("c2", l.xs);
+    items.push({ y: F.Y(l.ys[i]), v: sq(l.ys[i]), c: l.c });
+    parts.push(l.name.replace("Median, ", "") + " " + sq(l.ys[i]) + " (" + l.xs[i] + ")");
   });
   svg.innerHTML = out + cursorAt(F, t) + sideLabels(F, items);
-  return lines;
+  el("ro2").innerHTML = "Median sq ft <span>· " + esc(parts.join(" · ")) + "</span>";
+  el("lg2").innerHTML = lines.map(function (l) { return '<span><i style="background:' + l.c + '"></i>' + esc(l.name) + '</span>'; }).join("");
 }
-function legend(id, lines) {
-  el(id).innerHTML = (lines || []).map(function (l) { return '<span><i class="' + (l.dash ? "dash" : "") + '" style="background:' + l.c + ';border-color:' + l.c + '"></i>' + esc(l.name) + '</span>'; }).join("");
-}
-function drawOverlays() {
-  var l4 = overlay("c4", "u2", function (v) { return Math.round(v) + "%"; }, 10);
-  legend("lg4", l4);
-  var l5 = overlay("c5", "med", function (v) { return sq(v); }, null);
-  legend("lg5", l5);
-  var s = NW(), e = D.ahs && D.ahs.sets[0];
-  el("ro4").innerHTML = e ? "New " + esc(s.name.toLowerCase()) + " " + s.years[s.years.length - 1] + ": " + aOf(s) + p0(s.u2[s.u2.length - 1]) + " <span>·</span> existing " + e.years[e.years.length - 1] + ": " + p0(e.u2[e.u2.length - 1]) : "";
-  el("ro5").innerHTML = "Median, sq ft <span>· new and survey medians are read off the size buckets (≈)</span>";
+// 3. The smallest and largest homes: share under 1,800 and at 3,000 or more
+function drawSmallLarge() {
+  var s = K(), svg = el("c3");
+  var R = range(s.small.concat(s.large), 5), F = frame(svg, s.years[0], s.years[s.years.length - 1], R.lo, R.hi, R.st, function (v) { return v + "%"; });
+  var i = pick("c3", s.years);
+  svg.innerHTML = F.head + path(F, s.years, s.small, COLORS[0], 2.2) + path(F, s.years, s.large, COLORS[5], 2.2) + cursorAt(F, state.cur.c3 != null ? s.years[i] : null) +
+    sideLabels(F, [{ y: F.Y(s.small[i]), v: p0(s.small[i]), c: COLORS[0] }, { y: F.Y(s.large[i]), v: p0(s.large[i]), c: COLORS[5] }]);
+  el("ro3").innerHTML = "Homes " + esc(s.name.toLowerCase()) + " in " + s.years[i] + " <span>· under 1,800 sq ft " + pct(s.small[i]) + " · 3,000+ " + pct(s.large[i]) + "</span>";
+  el("lg3").innerHTML = '<span><i style="background:' + COLORS[0] + '"></i>Under 1,800 sq ft</span><span><i style="background:' + COLORS[5] + '"></i>3,000 sq ft or more</span>';
 }
 function renderSched() {
   el("sched").innerHTML = (D.sched || []).map(function (r) {
-    return '<div class="sr' + (r.late ? ' late' : '') + '"><b>' + esc(r.name) + '</b><span>Latest: ' + esc(r.latest) + " · Next: " + esc(r.next) + (r.every ? " (" + esc(r.every) + ")" : "") + "</span>" +
-      (r.late ? '<span class="why">' + r.lateBy + " days late · was due " + esc(r.due) + " · " + esc(r.why) + "</span>" : "") + "</div>";
+    return '<div class="sr' + (r.late ? ' late' : '') + '"><b>' + esc(r.name) + '</b><span>Latest: ' + esc(r.latest) + " · Next: " + esc(r.next) + " (" + esc(r.every) + ") · " + esc(r.checked) + "</span>" +
+      (r.late ? '<span class="why">' + r.lateBy + " days late · was due " + esc(r.due) + " · " + esc(r.why) + "</span>" : r.err ? '<span class="why">' + esc(r.err) + "</span>" : "") + "</div>";
   }).join("");
 }
-function renderPickers() {
-  el("newPick").innerHTML = D.newSets.map(function (s, k) { return '<button data-k="' + k + '"' + (k === state.nw ? ' class="on"' : '') + '>' + esc(s.name) + '</button>'; }).join("");
-  el("exPick").innerHTML = D.ahs ? D.ahs.sets.map(function (s, k) { return '<button data-k="' + k + '"' + (k === state.ex ? ' class="on"' : '') + '>' + esc(s.name) + '</button>'; }).join("") : "";
+function renderPicker() {
+  el("pick").innerHTML = D.kinds.map(function (s, k) { return '<button data-k="' + k + '"' + (k === state.k ? ' class="on"' : '') + '>' + esc(s.name) + '</button>'; }).join("");
 }
-function renderCharts() { drawNew(); drawEx(); drawRdc(); drawOverlays(); }
+function renderCharts() { drawSizes(); drawMedians(); drawSmallLarge(); }
 function renderAll() {
-  renderSched(); renderPickers(); renderCharts();
-  var pub = D.newSets.some(function (s) { return s.approx2k; });
-  el("note").textContent = "New homes: U.S. Census Bureau Survey of Construction. Started and completed come from Census’s public-use microdata (every new single-family home in the survey, weighted), " +
-    "put in the same size buckets as the American Housing Survey so new and existing line up; Sold comes from Census’s published Characteristics of New Housing table, whose buckets split at 1,400, 1,800, 2,400 and 3,000 sq ft" +
-    (pub ? ", so its share under 2,000 sq ft is estimated (≈) by splitting the 1,800–2,399 bucket evenly" : "") + ". " +
-    "Existing homes: American Housing Survey (Census for HUD), national public-use files, every other year: all single-family homes (detached and attached, occupied or vacant), and owner-occupied homes whose owners moved in during the survey year or the 2 years before, in homes built at least 3 years earlier (a stand-in for existing-home sales). Homes that didn’t report a size are left out. " +
-    "Listings: Realtor.com’s national median square feet of active listings, monthly (new and existing homes together). " +
-    "Medians marked ≈ are read off the size buckets (straight line inside the bucket the middle falls in). " +
-    "A GitHub job reads every source daily and posts the summary this widget downloads" + (D.built ? " (last built " + D.builtCT + ")" : "") + ".";
+  renderSched(); renderPicker(); renderCharts();
+  el("note").textContent = "Source: U.S. Census Bureau, Characteristics of New Housing (from its Survey of Construction): new single-family homes completed and sold in the U.S. each year, " +
+    "by square feet of floor area, in Census’s own size groups (under 1,400; 1,400–1,799; 1,800–2,399; 2,400–2,999; 3,000–3,999; 4,000 or more), and Census’s published medians. " +
+    "Shares are worked out from Census’s counts (thousands of homes). Census posts each year’s numbers around June 1; the phone looks at its two files at most once a week and reads them only when they changed.";
   el("progress").textContent = D.progress || "";
-  el("progress").style.color = /couldn|unreachable|cached|took/i.test(D.progress || "") ? "#FF9F0A" : "";
+  el("progress").style.color = /couldn|took|failed/i.test(D.progress || "") ? "#FF9F0A" : "";
 }
 
 // One finger holds and slides to read a year; a vertical swipe still scrolls
@@ -1203,9 +1100,9 @@ function readAt(id, e) {
   if (!F) return;
   var f = Math.max(0, Math.min(1, (e.clientX - r.left - F.L) / (F.R - F.L)));
   state.cur[id] = F.x0 + f * (F.x1 - F.x0);
-  if (id === "c1") drawNew(); else if (id === "c2") drawEx(); else if (id === "c3") drawRdc(); else drawOverlays();
+  if (id === "c1") drawSizes(); else if (id === "c2") drawMedians(); else drawSmallLarge();
 }
-["1", "2", "3", "4", "5"].forEach(function (k) {
+["1", "2", "3"].forEach(function (k) {
   var layer = el("t" + k), id = "c" + k;
   layer.addEventListener("pointerdown", function (e) { held = id; readAt(id, e); });
   layer.addEventListener("pointermove", function (e) { if (held === id) readAt(id, e); });
@@ -1215,8 +1112,7 @@ function readAt(id, e) {
   layer.addEventListener("pointerleave", up);
 });
 document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
-el("newPick").addEventListener("click", function (e) { var t = e.target; if (!t || t.getAttribute("data-k") == null) return; state.nw = +t.getAttribute("data-k"); renderPickers(); renderCharts(); });
-el("exPick").addEventListener("click", function (e) { var t = e.target; if (!t || t.getAttribute("data-k") == null) return; state.ex = +t.getAttribute("data-k"); renderPickers(); renderCharts(); });
+el("pick").addEventListener("click", function (e) { var t = e.target; if (!t || t.getAttribute("data-k") == null) return; state.k = +t.getAttribute("data-k"); renderPicker(); renderCharts(); });
 window.addEventListener("resize", function () { if (D && rendered) renderCharts(); });
 
 // Draw safely: never a silent black screen
@@ -1239,20 +1135,15 @@ function safeRender() {
 }
 window.onerror = function (msg) { if (!rendered) showError(String(msg)); };
 window.update = function (n) {
-  var keepNew = D && D.newSets && D.newSets[state.nw] ? D.newSets[state.nw].key : null;
   D = n; window.__wantData = false;
-  state.nw = 0;
-  if (keepNew) D.newSets.forEach(function (s, k) { if (s.key === keepNew) state.nw = k; });
-  if (D.ahs && state.ex >= D.ahs.sets.length) state.ex = 0;
+  if (state.k >= D.kinds.length) state.k = 0;
   state.cur = {};
   safeRender();
 };
-function lastYearOf() { var s = NW(); return s ? String(s.years[s.years.length - 1]) : ""; }
-window.shareInfo = function () { return { title: "Home Size", name: NW() ? NW().name : "", asOf: lastYearOf() }; };
+window.shareInfo = function () { var s = K(); return { title: "New Home Size", name: s ? s.name : "", asOf: s ? String(s.years[s.years.length - 1]) : "" }; };
 
-// Share as PDF: three 16:9 slides. 1) new homes by size; 2) existing homes by size and the
-// median listing; 3) new vs existing, share under 2,000 sq ft and median size, side by side.
-// Each has a headline that states the point, the chart large, and a dark source banner.
+// Share as PDF: two 16:9 slides. 1) new homes by size (the kind on screen); 2) the medians,
+// completed vs sold, and the small and large shares, side by side. Each headline states the point.
 window.printPdf = function (jsPDF, fonts) {
   var W = 792, H = 445.5;
   var doc = new jsPDF({ unit: "pt", format: [W, H], orientation: "landscape" });
@@ -1263,21 +1154,21 @@ window.printPdf = function (jsPDF, fonts) {
     FACE = "Narrow";
   }
   var INK = [28, 28, 30], GRY = [110, 110, 115], RULE = [222, 222, 226];
-  var PC = [[52, 128, 196], [50, 128, 62], [196, 152, 30], [214, 118, 60], [146, 62, 170]];
-  var CN = [179, 134, 0], CNL = [214, 190, 120], CE = [10, 98, 208], CB = [142, 59, 184], CL = [18, 150, 140], CS = [194, 106, 0];
+  var PC = [[52, 128, 196], [50, 128, 62], [196, 152, 30], [214, 118, 60], [196, 64, 58], [146, 62, 170]];
+  var CC = [179, 134, 0], CS = [10, 98, 208];
   function font(bold, size, c) { doc.setFont(FACE, bold ? "bold" : "normal"); doc.setFontSize(size); doc.setTextColor(c[0], c[1], c[2]); }
-  var pages = 3;
+  var pages = 2;
   function headline(text) {
     var size = 21, lines;
-    do { font(true, size, INK); lines = doc.splitTextToSize(A(text), W - 72); size -= 1; } while (lines.length > 1 && size > 15);
-    doc.text(lines.map(A), 36, 42);
+    do { font(true, size, INK); lines = doc.splitTextToSize(text, W - 72); size -= 1; } while (lines.length > 1 && size > 15);
+    doc.text(lines, 36, 42);
     return 42 + (lines.length - 1) * (size + 4);
   }
   function titles(top, title, sub, cx) {
-    font(true, 11.5, INK); doc.text(A(title), cx, top + 30, { align: "center" });
-    font(false, 9.5, GRY); doc.text(A(sub), cx, top + 43, { align: "center" });
+    font(true, 11.5, INK); doc.text(title, cx, top + 30, { align: "center" });
+    font(false, 9.5, GRY); doc.text(sub, cx, top + 43, { align: "center" });
   }
-  function frameP(top, L, R, x0, x1, lo, hi, st, fmt, bot, ticks) {
+  function frameP(top, L, R, x0, x1, lo, hi, st, fmt, bot) {
     var F = { L: L, R: R, T: top + 58, B: bot || H - 92 };
     F.X = function (t) { return F.L + (x1 > x0 ? (t - x0) / (x1 - x0) : 0.5) * (F.R - F.L); };
     F.Y = function (v) { return F.B - (v - lo) / (hi - lo) * (F.B - F.T); };
@@ -1287,13 +1178,12 @@ window.printPdf = function (jsPDF, fonts) {
       font(false, 8.5, GRY); doc.text(fmt(v), F.L - 6, F.Y(v) + 3, { align: "right" });
     }
     doc.setDrawColor(150, 150, 155); doc.line(F.L, F.B, F.R, F.B);
-    var span = x1 - x0, every = span > 20 ? 5 : span > 10 ? 2 : 1, lastX = -99;
+    var span = x1 - x0, every = span > 30 ? 10 : span > 12 ? 5 : 2;
     for (var y = Math.ceil(x0); y <= Math.floor(x1); y++) {
-      if (ticks ? ticks.indexOf(y) < 0 : y % every) continue;
+      if (y % every) continue;
       var x = F.X(y);
-      if (x - lastX < 30) continue;
       doc.setDrawColor(150, 150, 155); doc.line(x, F.B, x, F.B + 3);
-      font(false, 8.5, GRY); doc.text(String(y), x, F.B + 13, { align: "center" }); lastX = x;
+      font(false, 8.5, GRY); doc.text(String(y), x, F.B + 13, { align: "center" });
     }
     return F;
   }
@@ -1304,149 +1194,89 @@ window.printPdf = function (jsPDF, fonts) {
     doc.setFillColor(c[0], c[1], c[2]);
     doc.lines(rel, pts[0][0], pts[0][1], [1, 1], "F", true);
   }
-  function lineP(F, xs, ys, c, w, dash) {
+  function lineP(F, xs, ys, c, w) {
     doc.setDrawColor(c[0], c[1], c[2]); doc.setLineWidth(w); if (doc.setLineJoin) doc.setLineJoin("round");
-    if (dash && doc.setLineDashPattern) doc.setLineDashPattern([4, 3], 0);
-    var px = null, py = null;
-    for (var i = 0; i < xs.length; i++) {
-      if (ys[i] == null) continue;
-      var x = F.X(xs[i]), y = F.Y(ys[i]);
-      if (px !== null) doc.line(px, py, x, y);
-      px = x; py = y;
-    }
-    if (dash && doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+    for (var i = 1; i < xs.length; i++) doc.line(F.X(xs[i - 1]), F.Y(ys[i - 1]), F.X(xs[i]), F.Y(ys[i]));
   }
-  function dotsP(F, xs, ys, c) { doc.setFillColor(c[0], c[1], c[2]); for (var i = 0; i < xs.length; i++) if (ys[i] != null) doc.circle(F.X(xs[i]), F.Y(ys[i]), 2.4, "F"); }
   function endLabels(F, items, dx) {
     items.sort(function (p, q) { return p.y - q.y; });
     for (var k = 1; k < items.length; k++) if (items[k].y - items[k - 1].y < 13) items[k].y = items[k - 1].y + 13;
     var ov = items.length ? items[items.length - 1].y - F.B : 0;
     if (ov > 0) items.forEach(function (it) { it.y -= ov; });
     items.forEach(function (it) {
-      font(true, 10, it.c); doc.text(A(it.t), F.R + (dx || 8), it.y + 3.5);
+      font(true, 10, it.c); doc.text(it.t, F.R + (dx || 8), it.y + 3.5);
       if (it.r) { var tw = doc.getTextWidth(it.t); font(false, 9, it.c); doc.text(it.r, F.R + (dx || 8) + tw + 4, it.y + 3.5); }
     });
   }
   function legendP(F, items, cx) {
     var y = F.B + 30, total = 0;
     font(false, 9, INK);
-    items.forEach(function (it) { it.w = doc.getTextWidth(it.t); total += (it.box ? 14 : 22) + it.w + 18; });
+    items.forEach(function (it) { it.w = doc.getTextWidth(it.t); total += 22 + it.w + 18; });
     var x = cx - (total - 18) / 2;
     items.forEach(function (it) {
-      if (it.box) { doc.setFillColor(it.c[0], it.c[1], it.c[2]); doc.rect(x, y - 7.5, 9, 9, "F"); x += 14; }
-      else {
-        doc.setLineWidth(it.lw || 2); doc.setDrawColor(it.c[0], it.c[1], it.c[2]);
-        if (it.dash && doc.setLineDashPattern) doc.setLineDashPattern([3, 2], 0);
-        doc.line(x, y - 3, x + 16, y - 3);
-        if (it.dash && doc.setLineDashPattern) doc.setLineDashPattern([], 0);
-        x += 22;
-      }
+      doc.setLineWidth(2); doc.setDrawColor(it.c[0], it.c[1], it.c[2]); doc.line(x, y - 3, x + 16, y - 3); x += 22;
       font(false, 9, INK); doc.text(it.t, x, y); x += it.w + 18;
     });
   }
-  function banner(page, src, through) {
+  function banner(page, through) {
     var bh = 44, by = H - bh;
     doc.setFillColor(28, 28, 30); doc.rect(0, by, W, bh, "F");
     doc.setFillColor(201, 162, 39); doc.rect(W - 176, by + 6, 2, bh - 12, "F");
     font(false, 7.2, [235, 235, 240]);
-    doc.text(doc.splitTextToSize(A(src), W - 176 - 40 - 130), 28, by + 13);
+    var src = "Source: U.S. Census Bureau, Characteristics of New Housing (Survey of Construction): new single-family homes completed and sold in the U.S., by square feet of floor area, in Census's size groups; medians as published by Census.";
+    doc.text(doc.splitTextToSize(src, W - 176 - 40 - 130), 28, by + 15);
     font(false, 7.5, [200, 200, 205]);
     doc.text("Data through " + through, W - 188, by + 20, { align: "right" });
     doc.text(page + " of " + pages, W - 188, by + 31, { align: "right" });
     font(true, 12.5, [255, 255, 255]);
-    doc.text("Home", W - 162, by + 20);
+    doc.text("New Home", W - 162, by + 20);
     doc.text("Size", W - 162, by + 34);
   }
-  function A(t) { return String(t).split("≈").join("~"); }
-  function cap(t) { return t.replace(/(^|[ (])([a-z])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
-  var SRC_NEW = "Source: U.S. Census Bureau, Survey of Construction: new single-family homes. Started and completed from Census public-use microdata (weighted); sold from Census Characteristics of New Housing (published buckets; share under 2,000 sq ft estimated).";
-  var SRC_EX = "Source: American Housing Survey (U.S. Census Bureau for HUD), national public-use files: single-family homes; recent buyers = owners who moved in within the survey year or 2 years before, homes built 3+ years earlier. Listings: Realtor.com national median square feet of active listings.";
 
   // ---- 1. New homes by size ----
-  var s = NW(), n = s.years.length, lb = s.b[n - 1], y0 = s.years[0], y1 = s.years[n - 1];
-  var k10 = s.years.indexOf(y1 - 10);
-  var small = s.labels === undefined ? "" : s.labels[0];
-  var u2now = s.u2[n - 1], u2was = k10 >= 0 ? s.u2[k10] : null;
-  var top = headline(aOf(s) + p0(u2now) + " of New Homes " + cap(s.name) + " in " + y1 + " Were Under 2,000 Sq Ft" + (u2was != null ? ", " + (Math.round(u2now) > Math.round(u2was) ? "Up" : Math.round(u2now) < Math.round(u2was) ? "Down" : "Same as") + " from " + aOf(s) + p0(u2was) + " in " + (y1 - 10) : ""));
-  titles(top, "New Single-Family Homes " + cap(s.name) + ", by Size", "Yearly, share of homes by square feet · " + y0 + " to " + y1, W / 2);
+  var s = K(), n = s.years.length, lb = s.b[n - 1], y0 = s.years[0], y1 = s.years[n - 1], k10 = s.years.indexOf(y1 - 10);
+  var now = s.small[n - 1], was = k10 >= 0 ? s.small[k10] : null, verb = s.name === "Sold" ? "Sold" : "Completed";
+  var top = headline(p0(now) + " of New Homes " + verb + " in " + y1 + " Were Under 1,800 Sq Ft" + (was != null ? ", " + (Math.round(now) > Math.round(was) ? "Up" : Math.round(now) < Math.round(was) ? "Down" : "the Same as") + " from " + p0(was) + " in " + (y1 - 10) : ""));
+  titles(top, "New Single-Family Homes " + verb + ", by Size", "Yearly, share of homes by square feet · " + y0 + " to " + y1, W / 2);
   var F = frameP(top, 70, W - 156, y0, y1, 0, 100, 10, function (v) { return v + "%"; }, H - 70);
-  for (var k = 4; k >= 0; k--) {
+  for (var k = 5; k >= 0; k--) {
     var pts = [];
     for (var i = 0; i < n; i++) pts.push([F.X(s.years[i]), F.Y(Math.min(100, sum(s.b[i], 0, k + 1)))]);
     for (var j = n - 1; j >= 0; j--) pts.push([F.X(s.years[j]), F.Y(sum(s.b[j], 0, k))]);
     poly(pts, PC[k]);
   }
   var ends = [];
-  for (var k2 = 0; k2 < 5; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: s.labels[k2], c: PC[k2] });
+  for (var k2 = 0; k2 < 6; k2++) ends.push({ y: F.Y(sum(lb, 0, k2) + lb[k2] / 2), t: p0(lb[k2]), r: LABELS[k2], c: PC[k2] });
   endLabels(F, ends, 8);
-  banner(1, SRC_NEW, String(y1));
+  banner(1, String(y1));
 
-  // ---- 2. Existing homes by size, and the median listing ----
+  // ---- 2. Medians, and small vs large ----
   doc.addPage([W, H], "landscape");
-  var e = D.ahs && D.ahs.sets[0], halves = [{ L: 62, R: W / 2 - 70 }, { L: W / 2 + 46, R: W - 70 }];
-  var r = D.rdc, rn = r ? r.med.length : 0;
-  top = headline((e ? p0(e.u2[e.u2.length - 1]) + " of Existing Single-Family Homes Were Under 2,000 Sq Ft in " + e.years[e.years.length - 1] : "Existing Homes by Size") +
-    (r ? "; the Median Listing Is " + sq(r.med[rn - 1]) + " Sq Ft" : ""));
-  if (e) {
-    var cxL = (halves[0].L + halves[0].R) / 2, ne = e.years.length;
-    titles(top, "Existing Single-Family Homes, by Size", "American Housing Survey, every 2 years · " + e.years[0] + " to " + e.years[ne - 1], cxL);
-    var FL = frameP(top, halves[0].L, halves[0].R, e.years[0] - 1, e.years[ne - 1] + 1, 0, 100, 20, function (v) { return v + "%"; }, null, e.years);
-    var bw = Math.min(30, (FL.R - FL.L) / (ne + 1) * 0.6);
-    for (var i2 = 0; i2 < ne; i2++) for (var k3 = 0; k3 < 5; k3++) {
-      var ya = FL.Y(sum(e.b[i2], 0, k3 + 1)), yb = FL.Y(sum(e.b[i2], 0, k3));
-      doc.setFillColor(PC[k3][0], PC[k3][1], PC[k3][2]); doc.rect(FL.X(e.years[i2]) - bw / 2, ya, bw, Math.max(0, yb - ya), "F");
-    }
-    var le = e.b[ne - 1], el2 = [];
-    for (var k4 = 0; k4 < 5; k4++) el2.push({ y: FL.Y(sum(le, 0, k4) + le[k4] / 2), t: p0(le[k4]), c: PC[k4] });
-    endLabels(FL, el2, 6);
-    legendP(FL, e.labels.map(function (l, k) { return { t: l, c: PC[k], box: true }; }), cxL);
+  var c = D.kinds[0], cm = c.med[c.med.length - 1], cy = c.medYears[c.medYears.length - 1], pk = 0;
+  for (var q = 1; q < c.med.length; q++) if (c.med[q] > c.med[pk]) pk = q;
+  var h2 = c.med.length ? "The Median New Home Completed in " + cy + " Was " + sq(cm) + " Sq Ft" + (pk === c.med.length - 1 ? ", a Record" : ", " + sq(c.med[pk] - cm) + " Below the " + c.medYears[pk] + " Peak") : "New Homes by Size";
+  top = headline(h2);
+  var halves = [{ L: 62, R: W / 2 - 62 }, { L: W / 2 + 46, R: W - 62 }];
+  var ML = [];
+  D.kinds.forEach(function (x, kk) { if (x.med.length) ML.push({ t: "Median, " + x.name.toLowerCase(), xs: x.medYears, ys: x.med, c: kk ? CS : CC }); });
+  if (ML.length) {
+    var mv = [], mx0 = 1e9, mx1 = -1e9;
+    ML.forEach(function (l) { mv = mv.concat(l.ys); mx0 = Math.min(mx0, l.xs[0]); mx1 = Math.max(mx1, l.xs[l.xs.length - 1]); });
+    var RM = range(mv, 200), cxL = (halves[0].L + halves[0].R) / 2;
+    titles(top, "Median Size of New Homes", "Yearly, sq ft, as published by Census · " + mx0 + " to " + mx1, cxL);
+    var FL = frameP(top, halves[0].L, halves[0].R, mx0, mx1, RM.lo, RM.hi, RM.st, sq);
+    var el1 = [];
+    ML.forEach(function (l) { lineP(FL, l.xs, l.ys, l.c, 2.2); el1.push({ y: FL.Y(l.ys[l.ys.length - 1]), t: sq(l.ys[l.ys.length - 1]), c: l.c }); });
+    endLabels(FL, el1, 6);
+    legendP(FL, ML, cxL);
   }
-  if (r) {
-    var cxR = (halves[1].L + halves[1].R) / 2, xs = r.months.map(mT);
-    var RR = range(r.med, 50);
-    titles(top, "Median Size of Homes Listed for Sale", "Realtor.com, monthly, sq ft · " + mL(r.months[0]) + " to " + mL(r.months[rn - 1]), cxR);
-    var FR = frameP(top, halves[1].L, halves[1].R, xs[0], xs[rn - 1], RR.lo, RR.hi, RR.st, function (v) { return sq(v); });
-    lineP(FR, xs, r.med, CL, 2.2);
-    endLabels(FR, [{ y: FR.Y(r.med[rn - 1]), t: sq(r.med[rn - 1]), c: CL }], 6);
-  }
-  banner(2, SRC_EX, r ? mL(r.months[rn - 1]) : e ? String(e.years[e.years.length - 1]) : "");
-
-  // ---- 3. New vs existing ----
-  doc.addPage([W, H], "landscape");
-  var cmp = D.newSets.slice().sort(function (p, q) { return q.years[q.years.length - 1] - p.years[p.years.length - 1] || (p.key === "completed" ? -1 : 1); })[0] || s;
-  var cy = cmp.years[cmp.years.length - 1], cm = cmp.med[cmp.med.length - 1], em = e ? e.med[e.med.length - 1] : null, lm = r ? r.med[rn - 1] : null;
-  var gap = lm != null ? cm - lm : em != null ? cm - em : null;
-  top = headline(gap != null ? "New Homes " + cap(cmp.name) + " in " + cy + " Ran About " + sq(Math.round(Math.abs(gap) / 10) * 10) + " Sq Ft " + (gap >= 0 ? "Larger" : "Smaller") + " at the Median Than " + (lm != null ? "Homes Listed for Sale" : "Existing Homes") + " (~" + sq(cm) + " vs " + sq(lm != null ? lm : em) + ")" : "New vs Existing Homes by Size");
-  function lines(field) {
-    var L = [];
-    D.newSets.forEach(function (x) { L.push({ t: "New: " + x.name.toLowerCase(), xs: x.years, ys: x[field], c: x.key === "sold" ? CS : x === s ? CN : CNL, w: 2, dash: x.approx2k && field === "u2", dot: false }); });
-    if (D.ahs) D.ahs.sets.forEach(function (x, k) { L.push({ t: "Existing: " + x.name.toLowerCase(), xs: x.years, ys: x[field], c: k ? CB : CE, w: 2, dot: true }); });
-    if (field === "med" && r) L.push({ t: "Listed (Realtor.com)", xs: r.months.map(mT), ys: r.med, c: CL, w: 1.6, dot: false });
-    return L;
-  }
-  [["u2", "Share Under 2,000 Sq Ft", "Yearly and survey years, % of homes", function (v) { return Math.round(v) + "%"; }, 10],
-   ["med", "Median Size", "Sq ft · new and survey medians read off the size buckets (≈)", function (v) { return sq(v); }, null]].forEach(function (spec, hk) {
-    var L = lines(spec[0]), vals = [], x0 = 1e9, x1 = -1e9;
-    L.forEach(function (l) { x0 = Math.min(x0, l.xs[0]); x1 = Math.max(x1, l.xs[l.xs.length - 1]); l.ys.forEach(function (v) { if (v != null) vals.push(v); }); });
-    if (!vals.length) return;
-    var RG = range(vals, spec[4]), hv = halves[hk], cx = (hv.L + hv.R) / 2;
-    titles(top, spec[1], spec[2], cx);
-    var FF = frameP(top, hv.L, hv.R, Math.floor(x0), Math.ceil(x1), RG.lo, RG.hi, RG.st, spec[3], H - 104);
-    var items = [];
-    L.forEach(function (l) {
-      lineP(FF, l.xs, l.ys, l.c, l.w, l.dash);
-      if (l.dot) dotsP(FF, l.xs, l.ys, l.c);
-      var last = l.ys.length - 1;
-      items.push({ y: FF.Y(l.ys[last]), t: spec[3](l.ys[last]), c: l.c });
-    });
-    endLabels(FF, items, 6);
-    var lg = L.map(function (l) { return { t: l.t, c: l.c, lw: l.w, dash: l.dash }; });
-    // two legend rows when they don't fit
-    var mid = Math.ceil(lg.length / 2);
-    legendP({ B: FF.B - 6 }, lg.slice(0, mid), cx);
-    legendP({ B: FF.B + 7 }, lg.slice(mid), cx);
-  });
-  banner(3, "Sources: U.S. Census Bureau Survey of Construction (new homes); American Housing Survey, Census for HUD (existing homes); Realtor.com (listings). Shares under 2,000 sq ft for sold homes and all medians except listings are estimated from size buckets.", String(y1));
+  var cxR = (halves[1].L + halves[1].R) / 2, RS = range(s.small.concat(s.large), 5);
+  titles(top, "Small vs Large New Homes " + verb, "Yearly, share of homes · " + y0 + " to " + y1, cxR);
+  var FR = frameP(top, halves[1].L, halves[1].R, y0, y1, RS.lo, RS.hi, RS.st, function (v) { return v + "%"; });
+  lineP(FR, s.years, s.small, PC[0], 2.2); lineP(FR, s.years, s.large, PC[5], 2.2);
+  endLabels(FR, [{ y: FR.Y(s.small[n - 1]), t: p0(s.small[n - 1]), c: PC[0] }, { y: FR.Y(s.large[n - 1]), t: p0(s.large[n - 1]), c: PC[5] }], 6);
+  legendP(FR, [{ t: "Under 1,800 sq ft", c: PC[0] }, { t: "3,000 sq ft or more", c: PC[5] }], cxR);
+  banner(2, String(Math.max(y1, cy || 0)));
   return doc;
 };
 
@@ -1457,19 +1287,14 @@ __SHARE__
 </html>`;
 
 function progressOf(s, loading) {
-  const bits = [];
-  if (s.fetchError) bits.push(`GitHub's copy couldn't be checked (${s.fetchError}); showing the saved numbers.`);
-  if (loading) bits.push("Checking GitHub for newer numbers…");
-  return bits.join(" ");
+  if (loading) return "Checking Census for new numbers…";
+  if (s.errors) return "Couldn't read Census's file (" + Object.values(s.errors)[0] + "); showing the saved numbers.";
+  return "";
 }
-function pagePayload(s, progress) {
-  const M = shape(s.raw);
-  return { ...M, builtCT: ct(Date.parse(M.built), true), progress };
-}
-async function openFullScreen(s, loading) {
+async function openFullScreen(s, check) {
   const wv = updWV(new WebView());
   await wv.loadHTML(...updArgs(PAGE_HTML.replace("__DATA__", () => "null").replace("__SHARE__", () => "<script>" + SHARE_PAGE_JS + "</script>")));
-  let json = JSON.stringify(pagePayload(s, progressOf(s, loading)));
+  let json = JSON.stringify({ ...shape(s), progress: progressOf(s, check) });
   const push = async () => { try { await wv.evaluateJavaScript(`window.update(${json})`); } catch (e) {} };
   const ask = async (expr) => { try { return await wv.evaluateJavaScript(expr); } catch (e) { return null; } };
   await presentWithSharing(wv, async (isOpen) => {
@@ -1479,7 +1304,7 @@ async function openFullScreen(s, loading) {
       await sleep(400);
       if ((await ask("window.__rendered === true")) === true) break;
     }
-    let checked = !loading;
+    let checked = !check;
     const t0 = Date.now();
     while (isOpen()) {
       await sleep(700);
@@ -1487,8 +1312,8 @@ async function openFullScreen(s, loading) {
       if ((await ask("window.__wantData === true")) === true) await push();
       if (!checked && Date.now() - t0 > 1200) {
         checked = true;
-        const fresh = await refreshWithin(30, true);
-        json = JSON.stringify(pagePayload(fresh, progressOf(fresh, false)));
+        const fresh = await refreshWithin(60, false);
+        json = JSON.stringify({ ...shape(fresh), progress: progressOf(fresh, false) });
         if (isOpen()) await push();
       }
     }
@@ -1499,8 +1324,10 @@ async function openFullScreen(s, loading) {
 if (config.runsInWidget || PREVIEW_WIDGET_IN_APP) {
   let widget;
   try {
-    const s = await refreshWithin(WIDGET_BUDGET_S, false);
-    widget = finishWidget(smallImage(s, shape(s.raw)));
+    let s = current();
+    // the app normally keeps the numbers current; the widget looks itself only when it hasn't in weeks
+    if ((Date.now() - (s.checked || 0)) / 864e5 > WIDGET_CHECK_DAYS) s = await refreshWithin(20, false);
+    widget = finishWidget(smallImage(shape(s)));
   } catch (e) {
     widget = errorWidget(`Open the script in Scriptable once to load the numbers. (${e.message || e})`);
   }
@@ -1508,11 +1335,11 @@ if (config.runsInWidget || PREVIEW_WIDGET_IN_APP) {
   else await widget.presentSmall();
 } else {
   try {
-    const saved = readStore();
-    await openFullScreen(saved && saved.raw.built >= BUILTIN.built ? saved : { raw: BUILTIN }, true);
+    const s = current();
+    await openFullScreen(s, (Date.now() - (s.checked || 0)) / 864e5 >= CHECK_DAYS);
   } catch (e) {
     const a = new Alert();
-    a.title = "Couldn't open Home Size";
+    a.title = "Couldn't open New Home Size";
     a.message = String(e.message || e);
     a.addAction("OK");
     await a.present();
